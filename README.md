@@ -6,12 +6,11 @@
 
 **Monitor, configure, and flash custom animations on AOHi smart chargers over Web Bluetooth.**
 
-[![Open web app](https://img.shields.io/badge/Web%20app-openaohi.pages.dev-F5C400?style=flat-square&logo=cloudflarepages&logoColor=111214)](https://openaohi.pages.dev)
-[![Hardware verified](https://img.shields.io/badge/Hardware-AOC--C025%20240W-1C1E22?style=flat-square)](protocol_spec.md)
-[![Protocol](https://img.shields.io/badge/Protocol-55%20AA%20BLE%20GATT-1C1E22?style=flat-square)](protocol_spec.md)
-[![Local only](https://img.shields.io/badge/Runtime-Zero%20cloud%20%C2%B7%20Web%20Bluetooth-1C1E22?style=flat-square)](#get-started)
+[![Open web app](https://img.shields.io/badge/Web%20app-openaohi.pages.dev-F8C537?style=flat-square&logo=cloudflarepages&logoColor=0A0A0B)](https://openaohi.pages.dev)
+[![No account login](https://img.shields.io/badge/Account-No%20login-1C1E22?style=flat-square)](#get-started)
+[![Custom animations](https://img.shields.io/badge/OTA%20flash-190x190%20GIF-1C1E22?style=flat-square)](#custom-charging-animations)
 
-Local, account-free Web Bluetooth workbench for AOHi smart desktop chargers. Read live per-port wattage and temperature, switch charging profiles, cap individual USB-C and USB-A outputs, flash custom `190 x 190` `GIF89a` charging animations, and inspect raw `55 AA` GATT frames directly in your browser.
+Runs locally in your browser with no account or vendor app. Read live per-port wattage and temperature, switch charging profiles, cap individual USB-C and USB-A outputs, flash `190 x 190` `GIF89a` charging animations, and inspect raw `55 AA` GATT frames.
 
 </div>
 
@@ -72,7 +71,7 @@ The repository includes a ready-to-flash `190 x 190` Phoenix charging animation 
 
 1. Close or force-stop the vendor AOHi phone app so the charger is free to accept a BLE connection.
 2. Open [openaohi.pages.dev](https://openaohi.pages.dev) in a Web Bluetooth browser.
-3. Select **Connect BLE** and pair with your `AOC-C025` or `AOC-C024`.
+3. Select **Connect charger** and pick your charger from the browser list.
 4. To flash a custom animation, open **OTA Flash**, keep **UI Animation (.gif / .bin)** selected, drop `phoenix-charging-190x190.gif` (or your own `190 x 190` `GIF89a`), and select **Start flash**.
 
 | Platform | Supported browsers |
