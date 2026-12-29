@@ -1,0 +1,506 @@
+import {
+  AOHI_NOTIFY_CHAR_UUID,
+  AOHI_SERVICE_UUID,
+  AOHI_WRITE_CHAR_UUID,
+  BleCommand,
+  COMMAND_DEFAULT_TIMEOUT_MS,
+  COMMAND_NAMES,
+  OTA_CHUNK_SIZE,
+  OTA_END_TIMEOUT_MS,
+  OTA_MAX_RETRIES,
+  OTA_RETRY_DELAY_MS,
+  OTA_START_TIMEOUT_MS,
+  formatErrorStatus,
+  type UpgradeTargetId,
+} from './constants';
+import {
+  FrameStreamAssembler,
+  buildFrame,
+  buildUpgradeDataPayload,
+  buildUpgradeStartPayload,
+  bytesToHex,
+  decodeDynamicInfo,
+  decodeMcuInfo,
+  decodeModuleInfo,
+  decodeOtherInfo,
+  describeFrame,
+  encodeControlTlvs,
+  parseFrame,
+  prepareOtaPayload,
+  type ControlPatch,
+  type DynamicTelemetry,
+  type McuInfo,
+  type ModuleInfo,
+  type OtherInfo,
+  type ParsedFrame,
+} from './codec';
+
+export interface ChargerTransport {
+  readonly mode: 'ble' | 'simulated';
+  readonly label: string;
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  sendRaw(frame: Uint8Array): Promise<void>;
+  onFrame(cb: (frame: ParsedFrame) => void): () => void;
+  onDisconnect(cb: () => void): () => void;
+}
+
+export interface FrameLogEntry {
+  id: number;
+  timestamp: number;
+  direction: 'TX' | 'RX';
+  seq: number;
+  cmd: number;
+  cmdName: string;
+  status: number;
+  hex: string;
+  byteCount: number;
+  summary: string;
+}
+
+export interface OtaProgress {
+  phase: 'starting' | 'streaming' | 'verifying' | 'done' | 'error' | 'aborted';
+  sentBytes: number;
+  totalBytes: number;
+  chunkIndex: number;
+  chunkCount: number;
+  retries: number;
+  message: string;
+}
+
+export function isWebBluetoothAvailable(): boolean {
+  return typeof navigator !== 'undefined' && 'bluetooth' in navigator && !!navigator.bluetooth;
+}
+
+export class WebBluetoothTransport implements ChargerTransport {
+  readonly mode = 'ble' as const;
+  private device: BluetoothDevice | null = null;
+  private server: BluetoothRemoteGATTServer | null = null;
+  private writeChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private notifyChar: BluetoothRemoteGATTCharacteristic | null = null;
+  private readonly assembler = new FrameStreamAssembler();
+  private readonly frameListeners = new Set<(frame: ParsedFrame) => void>();
+  private readonly disconnectListeners = new Set<() => void>();
+  private writeChain: Promise<void> = Promise.resolve();
+
+  get label(): string {
+    return this.device?.name || 'AOHi BLE Charger';
+  }
+
+  private readonly handleNotify = (event: Event): void => {
+    const target = event.target as BluetoothRemoteGATTCharacteristic | null;
+    const value = target?.value;
+    if (!value) return;
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    const frames = this.assembler.push(bytes);
+    for (const frame of frames) {
+      for (const listener of this.frameListeners) {
+        listener(frame);
+      }
+    }
+  };
+
+  private readonly handleGattDisconnected = (): void => {
+    this.cleanupHandles();
+    for (const listener of this.disconnectListeners) {
+      listener();
+    }
+  };
+
+  async connect(): Promise<void> {
+    if (!isWebBluetoothAvailable()) {
+      throw new Error(
+        'Web Bluetooth is unavailable in this browser. Use Chromium (desktop/Android) or Bluefy on iOS.',
+      );
+    }
+
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [AOHI_SERVICE_UUID],
+    });
+
+    this.device = device;
+    device.addEventListener('gattserverdisconnected', this.handleGattDisconnected);
+
+    if (!device.gatt) {
+      throw new Error('Selected BLE device exposes no GATT server.');
+    }
+    const server = await device.gatt.connect();
+    this.server = server;
+
+    const services = await server.getPrimaryServices();
+    let foundWrite: BluetoothRemoteGATTCharacteristic | null = null;
+    let foundNotify: BluetoothRemoteGATTCharacteristic | null = null;
+
+    for (const service of services) {
+      const chars = await service.getCharacteristics();
+      for (const ch of chars) {
+        const uuid = ch.uuid.toLowerCase();
+        if (uuid === AOHI_WRITE_CHAR_UUID) foundWrite = ch;
+        if (uuid === AOHI_NOTIFY_CHAR_UUID) foundNotify = ch;
+      }
+    }
+
+    if (!foundWrite || !foundNotify) {
+      server.disconnect();
+      throw new Error(
+        `AOHi GATT characteristics not found (need ${AOHI_WRITE_CHAR_UUID} and ${AOHI_NOTIFY_CHAR_UUID}).`,
+      );
+    }
+
+    this.writeChar = foundWrite;
+    this.notifyChar = foundNotify;
+    this.assembler.reset();
+
+    await foundNotify.startNotifications();
+    foundNotify.addEventListener('characteristicvaluechanged', this.handleNotify);
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.notifyChar) {
+      this.notifyChar.removeEventListener('characteristicvaluechanged', this.handleNotify);
+      try {
+        await this.notifyChar.stopNotifications();
+      } catch {
+        // Device may already be disconnected
+      }
+    }
+    if (this.device) {
+      this.device.removeEventListener('gattserverdisconnected', this.handleGattDisconnected);
+    }
+    if (this.server?.connected) {
+      this.server.disconnect();
+    }
+    this.cleanupHandles();
+  }
+
+  private cleanupHandles(): void {
+    this.writeChar = null;
+    this.notifyChar = null;
+    this.server = null;
+    this.assembler.reset();
+  }
+
+  sendRaw(frame: Uint8Array): Promise<void> {
+    const task = this.writeChain.then(async () => {
+      if (!this.writeChar) {
+        throw new Error('BLE charger is not connected.');
+      }
+      const copy = new Uint8Array(frame);
+      if (!this.writeChar.properties.write && this.writeChar.properties.writeWithoutResponse) {
+        await this.writeChar.writeValueWithoutResponse(copy);
+      } else {
+        await this.writeChar.writeValueWithResponse(copy);
+      }
+    });
+    this.writeChain = task.catch(() => undefined);
+    return task;
+  }
+
+  onFrame(cb: (frame: ParsedFrame) => void): () => void {
+    this.frameListeners.add(cb);
+    return () => this.frameListeners.delete(cb);
+  }
+
+  onDisconnect(cb: () => void): () => void {
+    this.disconnectListeners.add(cb);
+    return () => this.disconnectListeners.delete(cb);
+  }
+}
+
+interface PendingRequest {
+  cmd: number;
+  seq: number;
+  resolve: (frame: ParsedFrame) => void;
+  reject: (err: Error) => void;
+  timer: number;
+}
+
+let globalLogSeq = 0;
+
+export class AohiClient {
+  private readonly transport: ChargerTransport;
+  private seq = 0;
+  private readonly pending: PendingRequest[] = [];
+  private readonly unsubFrame: () => void;
+  private readonly unsubDisconnect: () => void;
+  private readonly logListeners = new Set<(entry: FrameLogEntry) => void>();
+  private readonly notifyListeners = new Set<(payload: Uint8Array) => void>();
+  private readonly disconnectListeners = new Set<() => void>();
+
+  constructor(transport: ChargerTransport) {
+    this.transport = transport;
+    this.unsubFrame = transport.onFrame((frame) => this.handleIncoming(frame));
+    this.unsubDisconnect = transport.onDisconnect(() => {
+      this.rejectAllPending(new Error('Charger disconnected'));
+      for (const cb of this.disconnectListeners) cb();
+    });
+  }
+
+  get mode(): 'ble' | 'simulated' {
+    return this.transport.mode;
+  }
+
+  get label(): string {
+    return this.transport.label;
+  }
+
+  onLog(cb: (entry: FrameLogEntry) => void): () => void {
+    this.logListeners.add(cb);
+    return () => this.logListeners.delete(cb);
+  }
+
+  onDynamicNotify(cb: (payload: Uint8Array) => void): () => void {
+    this.notifyListeners.add(cb);
+    return () => this.notifyListeners.delete(cb);
+  }
+
+  onDisconnect(cb: () => void): () => void {
+    this.disconnectListeners.add(cb);
+    return () => this.disconnectListeners.delete(cb);
+  }
+
+  async connect(): Promise<void> {
+    await this.transport.connect();
+  }
+
+  async disconnect(): Promise<void> {
+    this.rejectAllPending(new Error('Disconnected by user'));
+    this.unsubFrame();
+    this.unsubDisconnect();
+    await this.transport.disconnect();
+  }
+
+  private emitLog(frame: ParsedFrame, direction: 'TX' | 'RX'): void {
+    const entry: FrameLogEntry = {
+      id: ++globalLogSeq,
+      timestamp: Date.now(),
+      direction,
+      seq: frame.seq,
+      cmd: frame.cmd,
+      cmdName: COMMAND_NAMES[frame.cmd] ?? `0x${frame.cmd.toString(16).padStart(2, '0')}`,
+      status: frame.status,
+      hex: bytesToHex(frame.raw, 48),
+      byteCount: frame.raw.length,
+      summary: describeFrame(frame, direction),
+    };
+    for (const cb of this.logListeners) cb(entry);
+  }
+
+  private handleIncoming(frame: ParsedFrame): void {
+    this.emitLog(frame, 'RX');
+
+    if (frame.cmd === BleCommand.DYNAMIC_CHANGE_NOTIFY) {
+      for (const cb of this.notifyListeners) cb(frame.payload);
+      return;
+    }
+
+    let idx = this.pending.findIndex((p) => p.cmd === frame.cmd && p.seq === frame.seq);
+    if (idx === -1) {
+      idx = this.pending.findIndex((p) => p.cmd === frame.cmd);
+    }
+    if (idx === -1) return;
+
+    const [req] = this.pending.splice(idx, 1);
+    clearTimeout(req.timer);
+
+    if (frame.status !== 0x00) {
+      req.reject(
+        new Error(
+          `${COMMAND_NAMES[frame.cmd] ?? `0x${frame.cmd.toString(16)}`} failed: ${formatErrorStatus(frame.status)}`,
+        ),
+      );
+      return;
+    }
+    req.resolve(frame);
+  }
+
+  private rejectAllPending(err: Error): void {
+    while (this.pending.length > 0) {
+      const req = this.pending.shift();
+      if (req) {
+        clearTimeout(req.timer);
+        req.reject(err);
+      }
+    }
+  }
+
+  async sendCommand(
+    cmd: number,
+    payload: Uint8Array = new Uint8Array(0),
+    timeoutMs = COMMAND_DEFAULT_TIMEOUT_MS,
+  ): Promise<ParsedFrame> {
+    const seq = this.seq & 0xff;
+    this.seq = (this.seq + 1) & 0xff;
+    const raw = buildFrame(cmd, seq, payload);
+    const parsedTx = parseFrame(raw);
+    this.emitLog(parsedTx, 'TX');
+
+    const { promise, resolve, reject } = Promise.withResolvers<ParsedFrame>();
+    const timer = globalThis.setTimeout(() => {
+      const idx = this.pending.findIndex((p) => p.cmd === cmd && p.seq === seq);
+      if (idx !== -1) this.pending.splice(idx, 1);
+      reject(
+        new Error(
+          `${COMMAND_NAMES[cmd] ?? `0x${cmd.toString(16)}`} timed out after ${timeoutMs} ms`,
+        ),
+      );
+    }, timeoutMs) as unknown as number;
+
+    this.pending.push({ cmd, seq, resolve, reject, timer });
+
+    this.transport.sendRaw(raw).catch((err: unknown) => {
+      const idx = this.pending.findIndex((p) => p.cmd === cmd && p.seq === seq);
+      if (idx !== -1) {
+        this.pending.splice(idx, 1);
+        globalThis.clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+
+    return promise;
+  }
+
+  async getModuleInfo(): Promise<ModuleInfo> {
+    const res = await this.sendCommand(BleCommand.GET_MODULE_INFO);
+    return decodeModuleInfo(res.payload);
+  }
+
+  async getMcuInfo(): Promise<McuInfo> {
+    const res = await this.sendCommand(BleCommand.GET_MCU_INFO);
+    return decodeMcuInfo(res.payload);
+  }
+
+  async getOtherInfo(): Promise<OtherInfo> {
+    const res = await this.sendCommand(BleCommand.GET_OTHER_INFO);
+    return decodeOtherInfo(res.payload);
+  }
+
+  async getDynamicInfo(base?: DynamicTelemetry): Promise<DynamicTelemetry> {
+    const res = await this.sendCommand(BleCommand.GET_DYNAMIC_INFO);
+    return decodeDynamicInfo(res.payload, base);
+  }
+
+  async sendControl(patch: ControlPatch): Promise<void> {
+    const payload = encodeControlTlvs(patch);
+    if (payload.length === 0) return;
+    await this.sendCommand(BleCommand.CONTROL, payload);
+  }
+
+  async factoryReset(): Promise<void> {
+    await this.sendCommand(BleCommand.FACTORY_RESET);
+  }
+
+  async flashOta(
+    raw: Uint8Array,
+    target: UpgradeTargetId,
+    onProgress: (progress: OtaProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const plan = prepareOtaPayload(raw, target);
+    let retries = 0;
+
+    onProgress({
+      phase: 'starting',
+      sentBytes: 0,
+      totalBytes: plan.sendData.length,
+      chunkIndex: 0,
+      chunkCount: plan.chunkCount,
+      retries: 0,
+      message: `Sending 0x07 UPGRADE_START (${plan.sendData.length} B, type 0x${plan.upgradeType.toString(16).padStart(2, '0')})`,
+    });
+
+    const startPayload = buildUpgradeStartPayload(plan.upgradeType, plan.sendData.length);
+    await this.sendCommand(BleCommand.UPGRADE_START, startPayload, OTA_START_TIMEOUT_MS);
+
+    let chunkIndex = 0;
+    for (let offset = 0; offset < plan.sendData.length; offset += OTA_CHUNK_SIZE) {
+      if (signal?.aborted) {
+        onProgress({
+          phase: 'aborted',
+          sentBytes: offset,
+          totalBytes: plan.sendData.length,
+          chunkIndex,
+          chunkCount: plan.chunkCount,
+          retries,
+          message: 'Transfer cancelled by operator.',
+        });
+        throw new Error('OTA transfer cancelled');
+      }
+
+      const slice = plan.sendData.slice(offset, Math.min(offset + OTA_CHUNK_SIZE, plan.sendData.length));
+      const chunkPayload = buildUpgradeDataPayload(offset, slice);
+
+      let attempt = 0;
+      while (true) {
+        try {
+          await this.sendCommand(BleCommand.UPGRADE_DATA, chunkPayload, COMMAND_DEFAULT_TIMEOUT_MS);
+          break;
+        } catch (err) {
+          attempt += 1;
+          retries += 1;
+          if (attempt > OTA_MAX_RETRIES) {
+            throw err;
+          }
+          onProgress({
+            phase: 'streaming',
+            sentBytes: offset,
+            totalBytes: plan.sendData.length,
+            chunkIndex,
+            chunkCount: plan.chunkCount,
+            retries,
+            message: `Chunk ${chunkIndex + 1}/${plan.chunkCount} retry ${attempt}/${OTA_MAX_RETRIES}…`,
+          });
+          const wait = Promise.withResolvers<void>();
+          globalThis.setTimeout(wait.resolve, OTA_RETRY_DELAY_MS);
+          await wait.promise;
+        }
+      }
+
+      chunkIndex += 1;
+      const sentBytes = Math.min(offset + slice.length, plan.sendData.length);
+      onProgress({
+        phase: 'streaming',
+        sentBytes,
+        totalBytes: plan.sendData.length,
+        chunkIndex,
+        chunkCount: plan.chunkCount,
+        retries,
+        message: `Streaming chunk ${chunkIndex}/${plan.chunkCount} (${sentBytes}/${plan.sendData.length} B)`,
+      });
+    }
+
+    onProgress({
+      phase: 'verifying',
+      sentBytes: plan.sendData.length,
+      totalBytes: plan.sendData.length,
+      chunkIndex: plan.chunkCount,
+      chunkCount: plan.chunkCount,
+      retries,
+      message: 'Awaiting 0x09 UPGRADE_END verification…',
+    });
+
+    const endRes = await this.sendCommand(
+      BleCommand.UPGRADE_END,
+      new Uint8Array(0),
+      OTA_END_TIMEOUT_MS,
+    );
+    const verified = endRes.payload.length > 0 && endRes.payload[0] === 0x01;
+    if (!verified) {
+      throw new Error(
+        `Charger rejected OTA image in 0x09 UPGRADE_END (result 0x${(endRes.payload[0] ?? 0).toString(16).padStart(2, '0')})`,
+      );
+    }
+
+    onProgress({
+      phase: 'done',
+      sentBytes: plan.sendData.length,
+      totalBytes: plan.sendData.length,
+      chunkIndex: plan.chunkCount,
+      chunkCount: plan.chunkCount,
+      retries,
+      message: 'Verified by charger (0x09 = 0x01). Config refreshed.',
+    });
+  }
+}
+

@@ -1,0 +1,17 @@
+# Surface Brief: Open AOHI Workbench
+
+- **Scope:** Single-page Web Bluetooth PWA workbench (`index.html`, `src/App.tsx`)
+- **Mode:** Operate
+- **Audience:** Desk hardware enthusiasts controlling AOHi BLE smart chargers (AOC-C025 240W primary, AOC-C024 170W, AOC-P017 170W 2in1) directly from Chromium or Bluefy without the vendor app.
+- **Job:** Monitor live per-port V/A/W and charger temperature, switch Turbo/Smart/Custom modes and per-port power caps or outputs, toggle Keep Screen On, flash `.bin` firmware or UI animations over BLE OTA, inspect live `55 AA` protocol frames, and trigger guarded factory reset.
+- **Proof:** Live protocol framing/TLV codec, simulated multi-model charger responding with real `55 AA` frames, interactive OLED 240W power arc, proportional port meters, and real LE32 OTA checksum + 16B chunk framing.
+- **Constraints:** Static Vite + TypeScript PWA, no backend, no client-side GIF-to-`.bin` converter, icon-forward minimalist UI using Lucide icons, zero generic AI design tropes.
+
+## Direction contract
+
+- **THESIS:** Open AOHI translates the physical AOHi Future AI 240W charger's machined anodized chassis and obsidian OLED power arc directly into a crisp minimalist bento workbench, refusing generic grey-and-blue utility dashboards and decorative AI gradients.
+- **OWN-WORLD:** Deep anodized obsidian ground (`#0B0C0E`), machined graphite bento tiles (`#131519`, hairline `#242830` borders, 14px radius), pure OLED black readout wells (`#07080A`), and AOHi's signature high-voltage industrial yellow (`#FFCC00` / `#FFB400`) reserved strictly for active power flow, the live wattage arc, primary BLE connect, and the active charging mode tile, paired with emerald active switches (`#22C55E`), signal red thermal/reset guards (`#EF4444`), Barlow industrial headings, Inter UI copy, JetBrains Mono tabular telemetry, and Lucide icons on every control and metric.
+- **STORY:** The operator sees live aggregate wattage on the AOHi OLED arc and per-port V/A/W load within one second, connects a real charger over Web Bluetooth or toggles the synthetic simulator, adjusts Turbo/Smart/Custom mode or port power caps inline without modal detours, flashes `.bin` firmware or UI animations with transparent LE32 checksum and chunk progress, and inspects live `55 AA` frames on demand.
+- **FIRST VIEWPORT:** Slim top command bar (`Open AOHI` mark, detected model + MCU/MOD version chips, Live/Simulated status pill, primary yellow `Connect Charger` button) above an asymmetric two-row bento workspace: Row 1 pairs the live AOHi 240W semi-circular OLED Power Arc + 60s wattage trace (left) with the hardware-matched 3-tile Mode Selector (`Turbo` / `Smart` / `Custom`) and `Keep Screen On` switch (right); Row 2 spans the 4-port bento matrix (C1, C2, C3, A1, adapting to 3 ports on AOC-C024) with live V/A/W, proportional load bar, wattage cap slider, and output switch. Below the fold sit the `.bin` OTA Flasher tile and the tabbed `55 AA` Hex Console / Hardware Info / Factory Reset tile.
+- **FORM:** AOHi Official Hardware Bento (user-steered override of roll `seed:980841f3857495ea`: `"please make the style like aohi's official style bruh. also don't use ai slop factor design, i prefer clean, minimalist, simple use a icons everywhere when possible, use third party icon packs ... it should have a personality. not just generic shit"`).
+- **FINISH:** "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"

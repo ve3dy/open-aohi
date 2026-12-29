@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1440, initial-scale=1.0" />
+<title>Open AOHI — Load Schedule</title>
+<style>
+  :root {
+    --ground: #F3F2EE;
+    --surface: #FFFFFF;
+    --slate: #1E293B;
+    --slate-deep: #131B29;
+    --ink: #171A1F;
+    --muted: #5B6472;
+    --rule: #D6D3CB;
+    --rule-strong: #B8B4A9;
+    --gold: #D99B00;
+    --gold-soft: #FDF5DF;
+    --emerald: #0F8A5F;
+    --emerald-soft: #E3F5EE;
+    --red: #D13B2E;
+    --red-soft: #FBE9E7;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: var(--ground); color: var(--ink);
+    font-family: var(--sans); font-size: 13px; line-height: 1.4;
+    display: flex; flex-direction: column;
+  }
+  .topbar {
+    height: 58px; background: var(--slate); color: #F8FAFC;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px; border-bottom: 2px solid var(--gold); flex-shrink: 0;
+  }
+  .brand-group { display: flex; align-items: center; gap: 16px; }
+  .brand {
+    font-size: 17px; font-weight: 700; letter-spacing: -0.02em;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; background: var(--gold); color: var(--slate-deep);
+    display: grid; place-items: center; font-weight: 800; font-size: 13px;
+    border-radius: 2px;
+  }
+  .catalog-strip {
+    font-family: var(--mono); font-size: 11px; color: #CBD5E1;
+    border-left: 1px solid #334155; padding-left: 16px;
+    display: flex; gap: 14px;
+  }
+  .catalog-strip span strong { color: #FFFFFF; font-weight: 600; }
+  .top-actions { display: flex; align-items: center; gap: 12px; }
+  .stamp {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    letter-spacing: 0.06em; padding: 3px 8px; border-radius: 2px;
+    text-transform: uppercase; border: 1px solid currentColor;
+  }
+  .stamp-sim { color: #FCD34D; background: rgba(217, 155, 0, 0.16); }
+  .stamp-live { color: var(--emerald); background: var(--emerald-soft); border-color: #9ED9C1; }
+  .stamp-off { color: #475569; background: #ECEBE6; border-color: #C7C4BB; }
+  .stamp-idle { color: #926700; background: var(--gold-soft); border-color: #E7C977; }
+  .btn-primary {
+    background: var(--gold); color: #111827; font-weight: 700; font-size: 12px;
+    border: none; padding: 8px 14px; border-radius: 2px; cursor: pointer;
+    letter-spacing: 0.01em;
+  }
+  .btn-secondary {
+    background: transparent; color: #E2E8F0; border: 1px solid #475569;
+    font-size: 12px; font-weight: 600; padding: 7px 12px; border-radius: 2px;
+  }
+
+  .summary-band {
+    background: var(--surface); border-bottom: 1px solid var(--rule);
+    padding: 16px 24px; display: grid; grid-template-columns: 220px 1fr 180px 180px;
+    gap: 24px; align-items: center; flex-shrink: 0;
+  }
+  .total-readout .label {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted);
+  }
+  .total-readout .value {
+    font-family: var(--mono); font-size: 32px; font-weight: 700;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.03em; line-height: 1.1;
+  }
+  .total-readout .sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .bus-meter-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .bus-meter-header {
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .bus-bar {
+    height: 18px; background: #EAE8E1; border: 1px solid var(--rule-strong);
+    display: flex; overflow: hidden; position: relative;
+  }
+  .seg-c1 { width: 41%; background: #1E293B; }
+  .seg-c2 { width: 19%; background: #D99B00; }
+  .seg-c3 { width: 7.5%; background: #0F8A5F; }
+  .seg-a1 { width: 0%; background: #64748B; }
+  .bus-ticks {
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 10px; color: var(--muted);
+  }
+  .metric-box {
+    border-left: 1px solid var(--rule); padding-left: 18px;
+  }
+  .metric-box .k {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted);
+  }
+  .metric-box .v {
+    font-family: var(--mono); font-size: 20px; font-weight: 700;
+    font-variant-numeric: tabular-nums; margin-top: 2px;
+  }
+  .metric-box .note { font-size: 11px; color: var(--emerald); font-weight: 600; }
+
+  .workspace {
+    flex: 1; display: grid; grid-template-columns: 1fr 440px; min-height: 0;
+  }
+  .schedule-pane {
+    padding: 20px 24px; border-right: 1px solid var(--rule);
+    display: flex; flex-direction: column; gap: 16px; overflow: hidden;
+  }
+  .section-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-bottom: 1.5px solid var(--ink); padding-bottom: 6px;
+  }
+  .section-head h2 {
+    font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+  }
+  .section-head .meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  table.load-table {
+    width: 100%; border-collapse: collapse; background: var(--surface);
+    border: 1px solid var(--rule);
+  }
+  .load-table th {
+    text-align: left; font-family: var(--mono); font-size: 10px;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    background: #F8F7F4; border-bottom: 1px solid var(--rule-strong);
+    padding: 9px 12px; font-weight: 600;
+  }
+  .load-table th.num, .load-table td.num {
+    text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  }
+  .load-table td {
+    padding: 15px 12px; border-bottom: 1px solid var(--rule); vertical-align: middle;
+  }
+  .load-table tr:last-child td { border-bottom: none; }
+  .load-table tr.off-row { background: #FAF9F6; color: var(--muted); }
+  .port-id { display: flex; align-items: center; gap: 10px; }
+  .port-tag {
+    font-family: var(--mono); font-weight: 700; font-size: 12px;
+    width: 34px; height: 24px; display: grid; place-items: center;
+    background: var(--slate); color: #FFFFFF; border-radius: 2px;
+  }
+  .port-tag.off { background: #94A3B8; }
+  .port-meta .name { font-weight: 700; font-size: 13px; color: var(--ink); }
+  .port-meta .spec { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .watt-big { font-size: 17px; font-weight: 700; color: var(--ink); }
+  .off-row .watt-big { color: var(--muted); }
+
+  .bar-cell { width: 250px; }
+  .load-bar-track {
+    height: 12px; background: #ECEAE4; border: 1px solid var(--rule);
+    position: relative; margin-bottom: 6px;
+  }
+  .load-bar-fill { height: 100%; background: var(--slate); }
+  .load-bar-fill.gold { background: var(--gold); }
+  .load-bar-fill.emerald { background: var(--emerald); }
+  .cap-marker {
+    position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--red);
+  }
+  .slider-row {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .slider-track {
+    flex: 1; height: 4px; background: #DCD9D0; border-radius: 2px; position: relative;
+  }
+  .slider-fill { height: 100%; background: var(--slate); border-radius: 2px; }
+  .slider-thumb {
+    width: 11px; height: 11px; border-radius: 50%; background: var(--surface);
+    border: 2px solid var(--slate); position: absolute; top: -3.5px;
+  }
+
+  .toggle {
+    width: 38px; height: 20px; border-radius: 10px; background: #CBD5E1;
+    position: relative; display: inline-block; vertical-align: middle;
+  }
+  .toggle.on { background: var(--emerald); }
+  .toggle::after {
+    content: ""; width: 14px; height: 14px; border-radius: 50%; background: #FFF;
+    position: absolute; top: 3px; left: 3px;
+  }
+  .toggle.on::after { left: 21px; }
+
+  .history-card {
+    background: var(--surface); border: 1px solid var(--rule);
+    padding: 14px 16px; flex: 1; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .history-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .legend { display: flex; gap: 14px; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 8px; height: 8px; display: inline-block; }
+
+  .control-rail {
+    background: #F8F7F4; padding: 20px; display: flex; flex-direction: column; gap: 16px;
+    overflow: hidden;
+  }
+  .panel {
+    background: var(--surface); border: 1px solid var(--rule); padding: 14px 16px;
+  }
+  .panel-title {
+    font-family: var(--mono); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+    margin-bottom: 10px; display: flex; justify-content: space-between;
+  }
+  .seg-group {
+    display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--slate);
+    border-radius: 2px; overflow: hidden; margin-bottom: 12px;
+  }
+  .seg-btn {
+    padding: 8px 6px; text-align: center; font-weight: 600; font-size: 12px;
+    background: var(--surface); color: var(--ink); border-right: 1px solid var(--rule);
+  }
+  .seg-btn:last-child { border-right: none; }
+  .seg-btn.active { background: var(--slate); color: #FFFFFF; }
+  .row-between {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-top: 10px; border-top: 1px solid var(--rule);
+  }
+  .row-between .desc { font-size: 12px; color: var(--muted); }
+
+  .select-box {
+    width: 100%; border: 1px solid var(--rule-strong); background: #FAF9F6;
+    padding: 8px 10px; font-family: var(--mono); font-size: 12px;
+    border-radius: 2px; margin-bottom: 10px; display: flex; justify-content: space-between;
+  }
+  .dropzone {
+    border: 1.5px dashed var(--rule-strong); background: #FAF9F6; padding: 12px;
+    margin-bottom: 10px;
+  }
+  .dropzone .fname { font-family: var(--mono); font-weight: 700; font-size: 12px; }
+  .dropzone .fmeta {
+    font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px;
+  }
+  .ota-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .progress-wrap { flex: 1; }
+  .progress-track { height: 6px; background: #E5E2D9; margin-bottom: 4px; }
+  .progress-fill { width: 0%; height: 100%; background: var(--gold); }
+
+  .console-box {
+    background: #131B29; color: #E2E8F0; font-family: var(--mono); font-size: 11px;
+    padding: 10px 12px; line-height: 1.6; border-radius: 2px;
+  }
+  .tx { color: #FCD34D; }
+  .rx { color: #6EE7B7; }
+  .danger-row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule);
+  }
+  .btn-danger {
+    color: var(--red); background: var(--red-soft); border: 1px solid #E9B1AA;
+    font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 2px;
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand"><div class="brand-mark">OA</div>Open AOHI</div>
+      <div class="catalog-strip">
+        <span>MODEL <strong>AOC-C025</strong> (240W 3C1A)</span>
+        <span>SN <strong>C025-8841</strong></span>
+        <span>MCU <strong>v2.14</strong></span>
+        <span>MOD <strong>v1.09</strong></span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="stamp stamp-sim">Simulated · Demo</span>
+      <button class="btn-secondary">Live Mode</button>
+      <button class="btn-primary">Connect Charger (BLE)</button>
+    </div>
+  </header>
+
+  <section class="summary-band">
+    <div class="total-readout">
+      <div class="label">Total Output Load</div>
+      <div class="value">162.4 W</div>
+      <div class="sub">67.7% of 240 W rated bus</div>
+    </div>
+    <div class="bus-meter-wrap">
+      <div class="bus-meter-header">
+        <span>BUS ALLOCATION SCHEDULE (0 – 240 W)</span>
+        <span>77.6 W HEADROOM</span>
+      </div>
+      <div class="bus-bar">
+        <div class="seg-c1"></div>
+        <div class="seg-c2"></div>
+        <div class="seg-c3"></div>
+      </div>
+      <div class="bus-ticks">
+        <span>0W</span><span>60W</span><span>120W</span><span>180W</span><span>240W MAX</span>
+      </div>
+    </div>
+    <div class="metric-box">
+      <div class="k">Charger Temp</div>
+      <div class="v">43 °C</div>
+      <div class="note">Normal thermal band</div>
+    </div>
+    <div class="metric-box">
+      <div class="k">Active Mode</div>
+      <div class="v">Custom</div>
+      <div class="note">3 of 4 ports active</div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="schedule-pane">
+      <div class="section-head">
+        <h2>Port Load Schedule — AOC-C025</h2>
+        <span class="meta">TLV 0x04 LIVE · 1.0 Hz POLL · TABULAR UNITS</span>
+      </div>
+      <table class="load-table">
+        <thead>
+          <tr>
+            <th>Port / PD</th>
+            <th>State</th>
+            <th class="num">Voltage</th>
+            <th class="num">Current</th>
+            <th class="num">Power</th>
+            <th>Load Bar &amp; Cap (240W Scale)</th>
+            <th style="text-align:center;">Output</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div class="port-id">
+                <span class="port-tag">C1</span>
+                <div class="port-meta">
+                  <div class="name">USB-C1</div>
+                  <div class="spec">PD 3.1 · 140W max</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="stamp stamp-live">Live</span></td>
+            <td class="num">28.02 V</td>
+            <td class="num">3.52 A</td>
+            <td class="num watt-big">98.6 W</td>
+            <td class="bar-cell">
+              <div class="load-bar-track">
+                <div class="load-bar-fill" style="width:41%;"></div>
+                <div class="cap-marker" style="left:58.3%;"></div>
+              </div>
+              <div class="slider-row">
+                <span>Cap 140W</span>
+                <div class="slider-track"><div class="slider-fill" style="width:100%;"></div><div class="slider-thumb" style="left:94%;"></div></div>
+              </div>
+            </td>
+            <td style="text-align:center;"><span class="toggle on"></span></td>
+          </tr>
+          <tr>
+            <td>
+              <div class="port-id">
+                <span class="port-tag" style="background:#9A6E00;">C2</span>
+                <div class="port-meta">
+                  <div class="name">USB-C2</div>
+                  <div class="spec">PD 3.0 · 100W max</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="stamp stamp-live">Live</span></td>
+            <td class="num">19.98 V</td>
+            <td class="num">2.28 A</td>
+            <td class="num watt-big">45.6 W</td>
+            <td class="bar-cell">
+              <div class="load-bar-track">
+                <div class="load-bar-fill gold" style="width:19%;"></div>
+                <div class="cap-marker" style="left:27%;"></div>
+              </div>
+              <div class="slider-row">
+                <span>Cap 65W</span>
+                <div class="slider-track"><div class="slider-fill" style="width:65%;"></div><div class="slider-thumb" style="left:62%;"></div></div>
+              </div>
+            </td>
+            <td style="text-align:center;"><span class="toggle on"></span></td>
+          </tr>
+          <tr>
+            <td>
+              <div class="port-id">
+                <span class="port-tag" style="background:#0F8A5F;">C3</span>
+                <div class="port-meta">
+                  <div class="name">USB-C3</div>
+                  <div class="spec">PPS · 45W max</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="stamp stamp-live">Live</span></td>
+            <td class="num">9.01 V</td>
+            <td class="num">2.02 A</td>
+            <td class="num watt-big">18.2 W</td>
+            <td class="bar-cell">
+              <div class="load-bar-track">
+                <div class="load-bar-fill emerald" style="width:7.6%;"></div>
+                <div class="cap-marker" style="left:14.5%;"></div>
+              </div>
+              <div class="slider-row">
+                <span>Cap 35W</span>
+                <div class="slider-track"><div class="slider-fill" style="width:77%;"></div><div class="slider-thumb" style="left:74%;"></div></div>
+              </div>
+            </td>
+            <td style="text-align:center;"><span class="toggle on"></span></td>
+          </tr>
+          <tr class="off-row">
+            <td>
+              <div class="port-id">
+                <span class="port-tag off">A1</span>
+                <div class="port-meta">
+                  <div class="name">USB-A1</div>
+                  <div class="spec">QC 3.0 · 22.5W max</div>
+                </div>
+              </div>
+            </td>
+            <td><span class="stamp stamp-off">Off</span></td>
+            <td class="num">0.00 V</td>
+            <td class="num">0.00 A</td>
+            <td class="num watt-big">0.0 W</td>
+            <td class="bar-cell">
+              <div class="load-bar-track">
+                <div class="cap-marker" style="left:9.4%; background:#94A3B8;"></div>
+              </div>
+              <div class="slider-row">
+                <span>Cap 22.5W</span>
+                <div class="slider-track"><div class="slider-fill" style="width:100%; background:#94A3B8;"></div></div>
+              </div>
+            </td>
+            <td style="text-align:center;"><span class="toggle"></span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="history-card">
+        <div class="history-head">
+          <span>TOTAL LOAD HISTORY (LAST 60 SECONDS · SIMULATED)</span>
+          <div class="legend">
+            <span><i class="dot" style="background:#1E293B;"></i>Total W</span>
+            <span><i class="dot" style="background:#D99B00;"></i>C1 + C2</span>
+            <span><i class="dot" style="background:#D13B2E;"></i>Cap changed -24s</span>
+          </div>
+        </div>
+        <svg viewBox="0 0 900 130" style="width:100%; height:130px; display:block;">
+          <line x1="0" y1="25" x2="900" y2="25" stroke="#E5E2D9" stroke-dasharray="4 4"/>
+          <line x1="0" y1="65" x2="900" y2="65" stroke="#E5E2D9" stroke-dasharray="4 4"/>
+          <line x1="0" y1="105" x2="900" y2="105" stroke="#D6D3CB"/>
+          <line x1="540" y1="10" x2="540" y2="115" stroke="#D13B2E" stroke-dasharray="3 3" stroke-width="1.5"/>
+          <path d="M0,78 L75,76 L150,74 L225,75 L300,72 L375,73 L450,71 L540,46 L630,44 L720,45 L810,43 L900,44 L900,105 L0,105 Z" fill="rgba(30,41,59,0.08)"/>
+          <polyline fill="none" stroke="#1E293B" stroke-width="2.2" points="0,78 75,76 150,74 225,75 300,72 375,73 450,71 540,46 630,44 720,45 810,43 900,44"/>
+          <polyline fill="none" stroke="#D99B00" stroke-width="1.8" points="0,88 75,86 150,85 225,86 300,84 375,85 450,84 540,62 630,61 720,62 810,60 900,61"/>
+          <text x="546" y="20" fill="#D13B2E" font-family="monospace" font-size="10">C2 CAP 45W→65W</text>
+          <text x="8" y="22" fill="#5B6472" font-family="monospace" font-size="10">240W</text>
+          <text x="8" y="62" fill="#5B6472" font-family="monospace" font-size="10">120W</text>
+        </svg>
+      </div>
+    </section>
+
+    <aside class="control-rail">
+      <div class="panel">
+        <div class="panel-title"><span>Charging Profile &amp; Display</span><span>TLV 0x12 · 0x1A</span></div>
+        <div class="seg-group">
+          <div class="seg-btn">Turbo</div>
+          <div class="seg-btn">Smart</div>
+          <div class="seg-btn active">Custom</div>
+        </div>
+        <div class="row-between">
+          <div>
+            <div style="font-weight:700;">Keep Screen On</div>
+            <div class="desc">Prevent OLED auto-sleep on charger</div>
+          </div>
+          <span class="toggle on"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title"><span>.bin OTA &amp; UI Animation Flasher</span><span>CMD 0x07–0x09</span></div>
+        <div class="select-box">
+          <span>Target: GIF UI Animation (0x03)</span>
+          <span>▾</span>
+        </div>
+        <div class="dropzone">
+          <div class="fname">aohi_c025_anim_sample.bin</div>
+          <div class="fmeta">18,432 B raw → 18,436 B (+LE32 0x4A91E02C) · 144 chunks (128 B)</div>
+        </div>
+        <div class="ota-actions">
+          <div class="progress-wrap">
+            <div class="progress-track"><div class="progress-fill"></div></div>
+            <div style="font-family:var(--mono); font-size:10px; color:var(--muted);">READY · 16B ALIGNED · 3x RETRY</div>
+          </div>
+          <button class="btn-primary">Flash .bin</button>
+        </div>
+      </div>
+
+      <div class="panel" style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <div class="panel-title"><span>55 AA Protocol Console</span><span>LIVE HEX</span></div>
+          <div class="console-box">
+            <div><span class="tx">TX 0x04</span> 55 AA 00 04 00 00 04</div>
+            <div><span class="rx">RX 0x04</span> 55 AA 01 04 00 4C 02 01 2B 03 04 00 00 6D 74 …</div>
+            <div><span class="tx">TX 0x05</span> 55 AA 00 05 00 06 0B 04 00 00 02 8A 9B</div>
+            <div><span class="rx">RX 0x06</span> 55 AA 01 06 00 06 0B 04 00 00 02 8A 9C</div>
+          </div>
+        </div>
+        <div class="danger-row">
+          <div>
+            <div style="font-weight:700; font-size:12px;">Factory Reset (CMD 0x0A)</div>
+            <div style="font-size:11px; color:var(--muted);">Clears custom caps &amp; screen state</div>
+          </div>
+          <button class="btn-danger">Reset Charger</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

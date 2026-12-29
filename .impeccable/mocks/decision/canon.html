@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1440, initial-scale=1.0" />
+<title>Open AOHI — The usual</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: #F8FAFC; color: #0F172A;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px; display: flex; flex-direction: column;
+  }
+  .nav {
+    height: 60px; background: #FFFFFF; border-bottom: 1px solid #E2E8F0;
+    padding: 0 28px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .nav-left { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 16px; }
+  .pill { background: #EFF6FF; color: #2563EB; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+  .btn { background: #2563EB; color: #FFF; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+  .wrap { flex: 1; display: grid; grid-template-columns: 1fr 400px; gap: 20px; padding: 24px 28px; }
+  .left { display: flex; flex-direction: column; gap: 18px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .stat { background: #FFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 16px 18px; }
+  .stat .k { font-size: 12px; color: #64748B; }
+  .stat .v { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .ports { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; flex: 1; }
+  .port-card {
+    background: #FFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .port-top { display: flex; justify-content: space-between; align-items: center; }
+  .port-w { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 10px 0 4px; }
+  .port-va { font-size: 13px; color: #64748B; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: #E2E8F0; border-radius: 999px; overflow: hidden; margin: 14px 0 10px; }
+  .bar-in { height: 100%; background: #2563EB; }
+  .sw { width: 40px; height: 22px; border-radius: 11px; background: #CBD5E1; position: relative; }
+  .sw.on { background: #16A34A; }
+  .sw::after { content: ""; width: 16px; height: 16px; border-radius: 50%; background: #FFF; position: absolute; top: 3px; left: 3px; }
+  .sw.on::after { left: 21px; }
+  .right { display: flex; flex-direction: column; gap: 16px; }
+  .card { background: #FFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 18px; }
+  .card h3 { font-size: 14px; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab { flex: 1; text-align: center; padding: 8px; border-radius: 8px; background: #F1F5F9; font-weight: 600; font-size: 13px; }
+  .tab.active { background: #2563EB; color: #FFF; }
+</style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-left">Open AOHI <span class="pill">AOC-C025 · Simulated</span></div>
+    <button class="btn">Connect Bluetooth</button>
+  </nav>
+  <div class="wrap">
+    <div class="left">
+      <div class="stats">
+        <div class="stat"><div class="k">Total Output</div><div class="v">162.4 W</div></div>
+        <div class="stat"><div class="k">Temperature</div><div class="v">43 °C</div></div>
+        <div class="stat"><div class="k">Charging Mode</div><div class="v">Custom</div></div>
+      </div>
+      <div class="ports">
+        <div class="port-card">
+          <div class="port-top"><strong>USB-C1 (140W max)</strong><div class="sw on"></div></div>
+          <div><div class="port-w">98.6 W</div><div class="port-va">28.02 V · 3.52 A</div></div>
+          <div><div class="bar"><div class="bar-in" style="width:70%;"></div></div><div style="font-size:12px; color:#64748B;">Power cap: 140 W</div></div>
+        </div>
+        <div class="port-card">
+          <div class="port-top"><strong>USB-C2 (100W max)</strong><div class="sw on"></div></div>
+          <div><div class="port-w">45.6 W</div><div class="port-va">19.98 V · 2.28 A</div></div>
+          <div><div class="bar"><div class="bar-in" style="width:45%;"></div></div><div style="font-size:12px; color:#64748B;">Power cap: 65 W</div></div>
+        </div>
+        <div class="port-card">
+          <div class="port-top"><strong>USB-C3 (45W max)</strong><div class="sw on"></div></div>
+          <div><div class="port-w">18.2 W</div><div class="port-va">9.01 V · 2.02 A</div></div>
+          <div><div class="bar"><div class="bar-in" style="width:40%;"></div></div><div style="font-size:12px; color:#64748B;">Power cap: 35 W</div></div>
+        </div>
+        <div class="port-card" style="opacity:0.65;">
+          <div class="port-top"><strong>USB-A1 (22.5W max)</strong><div class="sw"></div></div>
+          <div><div class="port-w">0.0 W</div><div class="port-va">0.00 V · 0.00 A · Off</div></div>
+          <div><div class="bar"><div class="bar-in" style="width:0%;"></div></div><div style="font-size:12px; color:#64748B;">Power cap: 22.5 W</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card">
+        <h3>Charging Mode</h3>
+        <div class="tabs"><div class="tab">Turbo</div><div class="tab">Smart</div><div class="tab active">Custom</div></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; padding-top:10px; border-top:1px solid #E2E8F0;">
+          <span>Keep Screen On</span><div class="sw on"></div>
+        </div>
+      </div>
+      <div class="card" style="flex:1; display:flex; flex-direction:column; gap:12px;">
+        <h3>Firmware &amp; UI Animation (.bin)</h3>
+        <div style="border:1px solid #CBD5E1; border-radius:8px; padding:10px; font-size:13px;">Target: GIF UI Animation (0x03)</div>
+        <div style="border:1.5px dashed #CBD5E1; border-radius:8px; padding:16px; text-align:center; color:#64748B;">
+          Drop .bin file here<br/><small>LE32 checksum appended automatically for GIF</small>
+        </div>
+        <button class="btn" style="width:100%;">Upload Over BLE</button>
+        <div style="margin-top:auto; background:#0F172A; color:#E2E8F0; border-radius:8px; padding:12px; font-family:monospace; font-size:11px; line-height:1.6;">
+          TX 0x04 55 AA 00 04 00 00 04<br/>
+          RX 0x04 55 AA 01 04 00 4C 02 01 2B …
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

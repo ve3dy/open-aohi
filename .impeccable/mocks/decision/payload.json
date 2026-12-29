@@ -1,0 +1,224 @@
+{
+  "title": "Pick a look for Open AOHI",
+  "question": "The roll assigned Load Schedule. Keep it, take Midnight Bus Map, pick The usual, or re-roll.",
+  "options": [
+    {
+      "id": "assigned",
+      "kind": "assigned",
+      "label": "Load Schedule",
+      "kicker": "THE ROLL",
+      "lineage": "Swiss architectural electrical load schedules",
+      "thesis": "Like a crisp electrical load sheet laid out on pale drafting stock, with every port's power bar scaled against the 240W total.",
+      "palette": [
+        "#F3F2EE",
+        "#1E293B",
+        "#171A1F",
+        "#D99B00",
+        "#0F8A5F",
+        "#D13B2E"
+      ],
+      "materials": [
+        "linen-grey drafting paper",
+        "hairline rules",
+        "matte slate header"
+      ],
+      "viewport": "Deep slate top bar with AOC-C025 status, model/SN strip, and BLE connect button. Main workspace divides into a proportional 240W load schedule table for C1, C2, C3, and A1 (each row carrying live V/A/W, a budget-scaled load bar with target-cap marker, inline wattage slider, and output switch) alongside a right-hand workbench panel for charging mode, screen-on toggle, .bin UI animation and firmware flasher, and collapsible 55 AA hex console.",
+      "risk": "Can feel clinical if the active power bars and safety-gold accents are too muted.",
+      "raised": [
+        {
+          "from": "challenger-ticket-wallet",
+          "raise": "Every port and device state carries an unmistakable high-contrast status stamp (Live, Simulated, Off, Overheating, Flashing) that stays legible instead of vanishing when switched off."
+        },
+        {
+          "from": "challenger-vertical-feed",
+          "raise": "Primary everyday actions (mode switch, port toggles, and screen-on) stay directly reachable in one click on the main rail without nested dialogs."
+        },
+        {
+          "from": "challenger-saville-sleeve",
+          "raise": "Hardware identity (AOC-C025 model, serial, MCU/module/PD firmware versions) is indexed like a catalog specification line in the top bar."
+        },
+        {
+          "from": "challenger-monochrome-marketing",
+          "raise": "Secondary chrome stays quiet so live wattage figures and active controls carry the screen."
+        },
+        {
+          "from": "challenger-split-flap",
+          "raise": "Strict fixed-width tabular numeric columns ensure live voltage, current, and wattage readouts never jitter horizontally during updates."
+        }
+      ],
+      "html": ".impeccable/mocks/decision/assigned.html",
+      "comp": ".impeccable/mocks/decision/assigned.webp"
+    },
+    {
+      "id": "challenger-midnight-transit",
+      "kind": "challenger",
+      "catalogId": "wayfinding-cartography-signage-midnight-transit-diagram",
+      "label": "Midnight Bus Map",
+      "verdict": "competitive",
+      "lineage": "Midnight-blue enamel transit diagrams",
+      "thesis": "Deep midnight-blue enamel with bright color-coded lines for each USB port, so you can trace how 240W splits across your desk at a glance.",
+      "palette": [
+        "#0E1B30",
+        "#152642",
+        "#F8FAFC",
+        "#F59E0B",
+        "#38BDF8",
+        "#34D399"
+      ],
+      "materials": [
+        "midnight enamel ground",
+        "porcelain white ticks",
+        "color-coded port lines"
+      ],
+      "viewport": "Midnight-blue enamel top bar with BLE status and model readout. Left and center hold a live power bus schematic splitting the 240W rail into four color-coded port corridors (C1 amber, C2 sky, C3 coral, A1 emerald) with inline switches and wattage caps; right panel houses charging modes, .bin UI/firmware flasher, and the raw 55 AA inspector.",
+      "case": "Fuses cleanly for multi-port power routing: color-coded port lines make four-port allocation immediately scannable, though a darker enamel ground adds contrast weight on dense form fields compared to Load Schedule.",
+      "risk": "Too many bright line hues competing at once can reduce readability if not strictly reserved for active ports.",
+      "html": ".impeccable/mocks/decision/challenger-midnight-transit.html",
+      "comp": ".impeccable/mocks/decision/challenger-midnight-transit.webp",
+      "hero": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram.webp"
+    },
+    {
+      "id": "challenger-ticket-wallet",
+      "kind": "challenger",
+      "catalogId": "vernacular-ephemera-jet-age-ticket-wallet",
+      "label": "Ticket Wallet",
+      "verdict": "declined",
+      "lineage": "Jet-age airline ticket wallets",
+      "thesis": "Carbon-copy paper coupons stacked in a travel wallet.",
+      "palette": [
+        "#FFFFFF",
+        "#1B365D",
+        "#C8102E"
+      ],
+      "materials": [
+        "coupon stock",
+        "carbon ink"
+      ],
+      "viewport": "Tear-off coupon legs per task.",
+      "case": "Tear-off sequential coupons do not fit continuous live electrical monitoring across four simultaneous ports.",
+      "kept": "Unmistakable stamped state indicators that stay visible when a port is disabled or faulted.",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-jet-age-ticket-wallet-hero.webp"
+    },
+    {
+      "id": "challenger-vertical-feed",
+      "kind": "challenger",
+      "catalogId": "pop-culture-shelf-vertical-video-feed-surface",
+      "label": "Vertical Feed",
+      "verdict": "declined",
+      "lineage": "Full-bleed vertical video feeds",
+      "thesis": "One full-screen item at a time with a right action rail.",
+      "palette": [
+        "#0A0A0A",
+        "#FFFFFF"
+      ],
+      "materials": [
+        "full-bleed media",
+        "bottom scrim"
+      ],
+      "viewport": "Single item filling the viewport with stacked right-rail icons.",
+      "case": "Showing one item per viewport breaks simultaneous 4-port telemetry and power-cap balancing.",
+      "kept": "One-click primary action reachability without hiding controls inside menus.",
+      "hero": "https://impeccable.style/worlds/cards/pop-culture-shelf-vertical-video-feed-surface-hero.webp"
+    },
+    {
+      "id": "challenger-saville-sleeve",
+      "kind": "challenger",
+      "catalogId": "brand-identity-canon-saville-catalog-sleeve",
+      "label": "Catalog Sleeve",
+      "verdict": "declined",
+      "lineage": "Factory Records catalog sleeves",
+      "thesis": "Matte black sleeve with coded color blocks instead of text labels.",
+      "palette": [
+        "#111111",
+        "#FFFFFF",
+        "#E11D48"
+      ],
+      "materials": [
+        "matte black board",
+        "white hairline plots"
+      ],
+      "viewport": "Sparse black field with a single waveform plot and catalog code.",
+      "case": "Replacing clear labels with color codes hurts safety and speed when toggling live power ports or flashing firmware.",
+      "kept": "Crisp catalog indexing of hardware model, serial number, and firmware versions.",
+      "hero": "https://impeccable.style/worlds/cards/brand-identity-canon-saville-catalog-sleeve-hero.webp"
+    },
+    {
+      "id": "challenger-monochrome-marketing",
+      "kind": "challenger",
+      "catalogId": "digital-design-canon-monochrome-product-marketing",
+      "label": "Monochrome Proof",
+      "verdict": "declined",
+      "lineage": "Monochrome software marketing pages",
+      "thesis": "Near-black on near-white with one restrained accent and paired claims.",
+      "palette": [
+        "#FAFAFA",
+        "#111111",
+        "#2563EB"
+      ],
+      "materials": [
+        "neutral scale",
+        "hairline outlines"
+      ],
+      "viewport": "Alternating marketing claims and screenshots.",
+      "case": "Marketing claim-and-proof cadence does not serve a live hardware control workbench, and near-monochrome flattens port states.",
+      "kept": "Restraint on secondary chrome so live electrical readings and primary controls lead.",
+      "hero": "https://impeccable.style/worlds/cards/digital-design-canon-monochrome-product-marketing-hero.webp"
+    },
+    {
+      "id": "challenger-split-flap",
+      "kind": "challenger",
+      "catalogId": "signals-instruments-split-flap-concourse",
+      "label": "Split-Flap Board",
+      "verdict": "declined",
+      "lineage": "Rail concourse split-flap departure boards",
+      "thesis": "Matte black mechanical flaps set into a brushed steel frame.",
+      "palette": [
+        "#141619",
+        "#2A2F36",
+        "#F5F7FA",
+        "#F59E0B"
+      ],
+      "materials": [
+        "matte flap faces",
+        "brushed steel rail"
+      ],
+      "viewport": "Fixed-cell departure columns with amber and red row lamps.",
+      "case": "Mechanical flap styling acts as an instrument costume over interactive power sliders and file upload forms.",
+      "kept": "Strict fixed-width tabular numeric columns so rapid telemetry updates never shift layout.",
+      "hero": "https://impeccable.style/worlds/cards/signals-instruments-split-flap-concourse-hero.webp"
+    }
+  ],
+  "reroll": {
+    "registers": [
+      "safer",
+      "bolder"
+    ]
+  },
+  "buildPath": {
+    "value": "code",
+    "toggle": true
+  },
+  "canon": true,
+  "canonCard": {
+    "kind": "canon",
+    "label": "The usual",
+    "thesis": "A clean everyday hardware utility layout with crisp white surfaces, blue accents, and familiar cards.",
+    "palette": [
+      "#F8FAFC",
+      "#FFFFFF",
+      "#0F172A",
+      "#2563EB",
+      "#16A34A"
+    ],
+    "materials": [
+      "clean matte surfaces",
+      "subtle borders"
+    ],
+    "viewport": "Top status bar with connect button, 4-port telemetry and switch cards, charging mode switcher, and tabbed OTA flasher and protocol log.",
+    "risk": "Looks like a standard modern utility app rather than something shaped specifically around AOHi hardware.",
+    "html": ".impeccable/mocks/decision/canon.html",
+    "comp": ".impeccable/mocks/decision/canon.webp"
+  },
+  "steer": true
+}

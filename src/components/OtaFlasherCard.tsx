@@ -1,0 +1,277 @@
+import { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Bluetooth,
+  Cable,
+  CheckCircle2,
+  Cpu,
+  FileUp,
+  Film,
+  FlaskConical,
+  Play,
+  Usb,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react';
+import {
+  UPGRADE_TARGETS,
+  type ModelSpec,
+  type UpgradeTargetId,
+} from '../protocol/constants';
+import { prepareOtaPayload } from '../protocol/codec';
+import { createSyntheticTestBin } from '../protocol/simulator';
+import type { OtaProgress } from '../protocol/transport';
+
+interface OtaFlasherCardProps {
+  spec: ModelSpec;
+  connected: boolean;
+  isSimulated: boolean;
+  progress: OtaProgress | null;
+  flashing: boolean;
+  onFlash: (data: Uint8Array, target: UpgradeTargetId) => Promise<void>;
+  onCancel: () => void;
+}
+
+const TARGET_ICONS: Record<UpgradeTargetId, LucideIcon> = {
+  GIF: Film,
+  MCU: Cpu,
+  MODULE: Bluetooth,
+  PD_C1: Cable,
+  PD_C2: Cable,
+  PD_C3: Cable,
+  PD_C4: Cable,
+  PD_A1: Usb,
+  PD_A2: Usb,
+  PD: Cpu,
+};
+
+const CHUNK_DOTS = 96;
+
+const hex = (n: number, width = 2) => `0x${n.toString(16).padStart(width, '0').toUpperCase()}`;
+const bytes = (n: number) => n.toLocaleString('en-US');
+
+export function OtaFlasherCard({
+  spec,
+  connected,
+  isSimulated,
+  progress,
+  flashing,
+  onFlash,
+  onCancel,
+}: OtaFlasherCardProps) {
+  const [target, setTarget] = useState<UpgradeTargetId>('GIF');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileBytes, setFileBytes] = useState<Uint8Array | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [confirmedRisk, setConfirmedRisk] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const targets: UpgradeTargetId[] = [
+    'GIF',
+    'MCU',
+    'MODULE',
+    'PD_C1',
+    'PD_C2',
+    ...(spec.ports.includes('c3') ? (['PD_C3'] as const) : []),
+    'PD_A1',
+  ];
+
+  const targetSpec = UPGRADE_TARGETS[target];
+  const plan = useMemo(
+    () => (fileBytes ? prepareOtaPayload(fileBytes, target) : null),
+    [fileBytes, target],
+  );
+
+  const loadBytes = (name: string, data: Uint8Array) => {
+    setFileName(name);
+    setFileBytes(data);
+    setConfirmedRisk(false);
+  };
+
+  const loadFile = async (file: File) => loadBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+
+  const needsRiskAck = targetSpec.risk === 'firmware';
+  const canStart = connected && !flashing && !!fileBytes?.length && (!needsRiskAck || confirmedRisk);
+  const failed = progress?.phase === 'error' || progress?.phase === 'aborted';
+  const pct =
+    progress && progress.totalBytes > 0
+      ? Math.min(100, Math.round((progress.sentBytes / progress.totalBytes) * 100))
+      : 0;
+  const litDots = Math.round((pct / 100) * CHUNK_DOTS);
+  const dotTone = failed ? 'dot dot-hot' : 'dot dot-sent';
+
+  return (
+    <div className="ota-view">
+      <section className="panel" aria-label="Upgrade target">
+        <div className="panel-head">
+          <h2 className="panel-title">Target</h2>
+          <span className="panel-meta">{spec.id}</span>
+        </div>
+
+        <div className="target-list well" role="radiogroup" aria-label="Upgrade target">
+          {targets.map((id) => {
+            const Icon = TARGET_ICONS[id];
+            const item = UPGRADE_TARGETS[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={target === id}
+                className="target-option"
+                disabled={flashing}
+                onClick={() => {
+                  setTarget(id);
+                  setConfirmedRisk(false);
+                }}
+              >
+                <Icon size={16} strokeWidth={1.6} />
+                <span className="target-name">{item.label}</span>
+                <span className="target-code">{hex(item.upgradeType)}</span>
+                <span className="radio-mark" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="panel-note">{targetSpec.note}</p>
+      </section>
+
+      <section className="panel" aria-label="Image upload">
+        <div className="panel-head">
+          <h2 className="panel-title">Image</h2>
+          <span className="panel-meta">Opcodes 0x07 · 0x08 · 0x09</span>
+        </div>
+
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".bin,application/octet-stream"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void loadFile(f);
+            e.target.value = '';
+          }}
+        />
+
+        <button
+          type="button"
+          disabled={flashing}
+          className={`dropzone well ${dragging ? 'dropzone-drag' : ''}`}
+          onClick={() => inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!flashing) setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f && !flashing) void loadFile(f);
+          }}
+        >
+          <FileUp size={16} strokeWidth={1.6} />
+          <span className="dropzone-title">{fileName ?? 'Drop a .bin file here'}</span>
+          <span className="dropzone-sub">
+            {fileBytes ? `${bytes(fileBytes.length)} bytes · click to replace` : 'or click to choose a file'}
+          </span>
+        </button>
+
+        <div className="chunk-map" aria-hidden="true">
+          {Array.from({ length: CHUNK_DOTS }, (_, i) => (
+            <span key={i} className={i < litDots ? dotTone : 'dot'} />
+          ))}
+        </div>
+
+        {progress && (
+          <div className="ota-progress" role="status" aria-live="polite">
+            <div className="ota-progress-row">
+              <span className="ota-message">
+                {progress.phase === 'done' ? (
+                  <CheckCircle2 size={16} strokeWidth={1.6} />
+                ) : failed ? (
+                  <AlertTriangle size={16} strokeWidth={1.6} className="tone-danger" />
+                ) : null}
+                {progress.message}
+              </span>
+              <span className="ota-pct">{pct}%</span>
+            </div>
+            <span className="ota-bytes">
+              {bytes(progress.sentBytes)} / {bytes(progress.totalBytes)} bytes
+            </span>
+          </div>
+        )}
+
+        <dl className="facts">
+          <div>
+            <dt>Upgrade byte</dt>
+            <dd>{hex(targetSpec.upgradeType)}</dd>
+          </div>
+          <div>
+            <dt>Raw / wire</dt>
+            <dd>{plan ? `${bytes(plan.rawSize)} / ${bytes(plan.sendData.length)} B` : '--'}</dd>
+          </div>
+          <div>
+            <dt>Chunks</dt>
+            <dd>{plan ? `${plan.chunkCount} × 128 B` : '--'}</dd>
+          </div>
+          <div>
+            <dt>Checksum</dt>
+            <dd>{plan?.gifChecksum != null ? hex(plan.gifChecksum, 8) : plan ? 'None' : '--'}</dd>
+          </div>
+          <div>
+            <dt>Start / end timeout</dt>
+            <dd>15 s / 30 s</dd>
+          </div>
+        </dl>
+
+        {needsRiskAck && (
+          <label className="guard-check">
+            <input
+              type="checkbox"
+              checked={confirmedRisk}
+              disabled={flashing}
+              onChange={(e) => setConfirmedRisk(e.target.checked)}
+            />
+            <span>
+              Flash {targetSpec.label}. Keep the charger powered and within Bluetooth range until it
+              verifies the image.
+            </span>
+          </label>
+        )}
+
+        <div className="action-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canStart}
+            onClick={() => fileBytes && void onFlash(fileBytes, target)}
+          >
+            <Play size={16} strokeWidth={1.6} />
+            {flashing ? 'Flashing…' : 'Start flash'}
+          </button>
+
+          {flashing && (
+            <button type="button" className="btn btn-danger" onClick={onCancel}>
+              <XCircle size={16} strokeWidth={1.6} />
+              Cancel
+            </button>
+          )}
+
+          {!flashing && isSimulated && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => loadBytes('synthetic-ui-anim-test.bin', createSyntheticTestBin(2048))}
+            >
+              <FlaskConical size={16} strokeWidth={1.6} />
+              Load test .bin
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
