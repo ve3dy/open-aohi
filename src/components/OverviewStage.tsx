@@ -1,8 +1,8 @@
 import { ArrowUpRight } from 'lucide-react';
 import type { DynamicTelemetry } from '../protocol/codec';
 import {
+  CHARGING_MODES,
   CHARGING_MODE_META,
-  ChargingMode,
   PORT_TAGS,
   type ChargingModeValue,
   type ModelSpec,
@@ -28,7 +28,6 @@ interface OverviewStageProps {
   onSetTargetW: (port: PortKey, watts: number) => Promise<void>;
 }
 
-const MODES: ChargingModeValue[] = [ChargingMode.TURBO, ChargingMode.SMART, ChargingMode.CUSTOM];
 const DOT_COLUMNS = 14;
 const DOT_ROWS = 6;
 const SPECTRUM_COLUMNS = 9;
@@ -109,7 +108,7 @@ export function OverviewStage({
               </p>
 
               <div className="oled-modes" role="radiogroup" aria-label="Charging profile">
-                {MODES.map((mode) => (
+                {CHARGING_MODES.map((mode) => (
                   <button
                     key={mode}
                     type="button"

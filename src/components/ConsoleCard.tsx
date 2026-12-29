@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Pause, Play, RotateCcw, Trash2 } from 'lucide-react';
 import {
   AOHI_NOTIFY_CHAR_UUID,
@@ -48,6 +48,9 @@ export function ConsoleCard({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resetInput, setResetInput] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   const source = frozenLogs ?? logs;
   const filteredLogs = filter === 'ALL' ? source : source.filter((l) => l.direction === filter);
@@ -57,7 +60,8 @@ export function ConsoleCard({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      globalThis.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1400);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(null), 1400);
     } catch {
       // Clipboard is blocked outside secure contexts
     }

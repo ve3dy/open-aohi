@@ -20,9 +20,7 @@ import {
 } from './constants';
 import {
   FrameStreamAssembler,
-  buildFrame,
-  buildUpgradeDataPayload,
-  buildUpgradeStartPayload,
+  buildParsedFrame,
   bytesToHex,
   decodeDynamicInfo,
   decodeMcuInfo,
@@ -30,9 +28,6 @@ import {
   decodeOtherInfo,
   describeFrame,
   encodeControlTlvs,
-  parseFrame,
-  prepareOtaPayload,
-  validateOtaImage,
   type ControlPatch,
   type DynamicTelemetry,
   type McuInfo,
@@ -40,6 +35,12 @@ import {
   type OtherInfo,
   type ParsedFrame,
 } from './codec';
+import {
+  buildUpgradeDataPayload,
+  buildUpgradeStartPayload,
+  prepareOtaPayload,
+  validateOtaImage,
+} from './ota';
 
 export interface ChargerTransport {
   readonly mode: 'ble' | 'simulated';
@@ -72,6 +73,28 @@ export interface OtaProgress {
   chunkCount: number;
   retries: number;
   message: string;
+}
+
+export interface DeviceSnapshot {
+  moduleInfo: ModuleInfo;
+  mcuInfo: McuInfo;
+  otherInfo: OtherInfo;
+  telemetry: DynamicTelemetry;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export function isWebBluetoothAvailable(): boolean {
@@ -288,7 +311,7 @@ interface PendingRequest {
   seq: number;
   resolve: (frame: ParsedFrame) => void;
   reject: (err: Error) => void;
-  timer: number;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 let globalLogSeq = 0;
@@ -413,19 +436,24 @@ export class AohiClient {
     }
   }
 
+  private nextTxFrame(cmd: number, payload: Uint8Array): ParsedFrame {
+    const seq = this.seq & 0xff;
+    this.seq = (this.seq + 1) & 0xff;
+    const frame = buildParsedFrame(cmd, seq, payload);
+    this.emitLog(frame, 'TX');
+    return frame;
+  }
+
   async sendCommand(
     cmd: number,
     payload: Uint8Array = new Uint8Array(0),
     timeoutMs = COMMAND_DEFAULT_TIMEOUT_MS,
   ): Promise<ParsedFrame> {
-    const seq = this.seq & 0xff;
-    this.seq = (this.seq + 1) & 0xff;
-    const raw = buildFrame(cmd, seq, payload);
-    const parsedTx = parseFrame(raw);
-    this.emitLog(parsedTx, 'TX');
+    const tx = this.nextTxFrame(cmd, payload);
+    const { seq, raw } = tx;
 
     const { promise, resolve, reject } = Promise.withResolvers<ParsedFrame>();
-    const timer = globalThis.setTimeout(() => {
+    const timer = setTimeout(() => {
       const idx = this.pending.findIndex((p) => p.cmd === cmd && p.seq === seq);
       if (idx !== -1) this.pending.splice(idx, 1);
       reject(
@@ -433,7 +461,7 @@ export class AohiClient {
           `${COMMAND_NAMES[cmd] ?? `0x${cmd.toString(16)}`} timed out after ${timeoutMs} ms`,
         ),
       );
-    }, timeoutMs) as unknown as number;
+    }, timeoutMs);
 
     this.pending.push({ cmd, seq, resolve, reject, timer });
 
@@ -441,7 +469,7 @@ export class AohiClient {
       const idx = this.pending.findIndex((p) => p.cmd === cmd && p.seq === seq);
       if (idx !== -1) {
         this.pending.splice(idx, 1);
-        globalThis.clearTimeout(timer);
+        clearTimeout(timer);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
     });
@@ -453,11 +481,8 @@ export class AohiClient {
     cmd: number,
     payload: Uint8Array = new Uint8Array(0),
   ): Promise<void> {
-    const seq = this.seq & 0xff;
-    this.seq = (this.seq + 1) & 0xff;
-    const raw = buildFrame(cmd, seq, payload);
-    this.emitLog(parseFrame(raw), 'TX');
-    await this.transport.sendRaw(raw);
+    const tx = this.nextTxFrame(cmd, payload);
+    await this.transport.sendRaw(tx.raw);
   }
 
   async getModuleInfo(): Promise<ModuleInfo> {
@@ -478,6 +503,14 @@ export class AohiClient {
   async getDynamicInfo(base?: DynamicTelemetry): Promise<DynamicTelemetry> {
     const res = await this.sendCommand(BleCommand.GET_DYNAMIC_INFO);
     return decodeDynamicInfo(res.payload, base);
+  }
+
+  async readDeviceSnapshot(base?: DynamicTelemetry): Promise<DeviceSnapshot> {
+    const moduleInfo = await this.getModuleInfo();
+    const mcuInfo = await this.getMcuInfo();
+    const otherInfo = await this.getOtherInfo();
+    const telemetry = await this.getDynamicInfo(base);
+    return { moduleInfo, mcuInfo, otherInfo, telemetry };
   }
 
   async sendControl(patch: ControlPatch): Promise<void> {
@@ -518,12 +551,11 @@ export class AohiClient {
     const startPayload = buildUpgradeStartPayload(plan.upgradeType, plan.sendData.length);
     await this.sendCommand(BleCommand.UPGRADE_START, startPayload, OTA_START_TIMEOUT_MS);
 
-    let chunkIndex = 0;
-    for (let offset = 0; offset < plan.sendData.length; offset += OTA_CHUNK_SIZE) {
+    const checkAbortOrStreamError = (sentBytes: number, chunkIndex: number) => {
       if (signal?.aborted) {
         onProgress({
           phase: 'aborted',
-          sentBytes: offset,
+          sentBytes,
           totalBytes: plan.sendData.length,
           chunkIndex,
           chunkCount: plan.chunkCount,
@@ -535,8 +567,16 @@ export class AohiClient {
       if (this.otaStreamError) {
         throw this.otaStreamError;
       }
+    };
 
-      const slice = plan.sendData.slice(offset, Math.min(offset + OTA_CHUNK_SIZE, plan.sendData.length));
+    let chunkIndex = 0;
+    for (let offset = 0; offset < plan.sendData.length; offset += OTA_CHUNK_SIZE) {
+      checkAbortOrStreamError(offset, chunkIndex);
+
+      const slice = plan.sendData.subarray(
+        offset,
+        Math.min(offset + OTA_CHUNK_SIZE, plan.sendData.length),
+      );
       const chunkPayload = buildUpgradeDataPayload(offset, slice);
 
       let attempt = 0;
@@ -562,9 +602,8 @@ export class AohiClient {
             retries,
             message: `Chunk ${chunkIndex + 1}/${plan.chunkCount} retry ${attempt}/${OTA_MAX_RETRIES}…`,
           });
-          const wait = Promise.withResolvers<void>();
-          globalThis.setTimeout(wait.resolve, OTA_RETRY_DELAY_MS);
-          await wait.promise;
+          await sleep(OTA_RETRY_DELAY_MS, signal);
+          checkAbortOrStreamError(offset, chunkIndex);
         }
       }
 
@@ -581,28 +620,14 @@ export class AohiClient {
       });
 
       if (this.transport.mode === 'ble' && sentBytes < plan.sendData.length) {
-        const pace = Promise.withResolvers<void>();
-        globalThis.setTimeout(pace.resolve, paceMs);
-        await pace.promise;
+        await sleep(paceMs, signal);
       }
     }
-    if (signal?.aborted) {
-      throw new Error('OTA transfer cancelled');
-    }
-    if (this.otaStreamError) {
-      throw this.otaStreamError;
-    }
+    checkAbortOrStreamError(plan.sendData.length, chunkIndex);
 
     if (this.transport.mode === 'ble') {
-      const settle = Promise.withResolvers<void>();
-      globalThis.setTimeout(settle.resolve, OTA_END_SETTLE_MS);
-      await settle.promise;
-      if (signal?.aborted) {
-        throw new Error('OTA transfer cancelled');
-      }
-      if (this.otaStreamError) {
-        throw this.otaStreamError;
-      }
+      await sleep(OTA_END_SETTLE_MS, signal);
+      checkAbortOrStreamError(plan.sendData.length, chunkIndex);
     }
 
     onProgress({

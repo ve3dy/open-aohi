@@ -64,7 +64,7 @@ All 4-byte TLV integers (`ByteUtils.intToFourBytes` / `fourByteToInt`) are **32-
 
 | Tag | Hex | Size / Type | Access | Field & Units |
 | --- | --- | --- | --- | --- |
-| 1 | `0x01` | 1 B `u8` | R/W | Device mode (`BleSetModeCmd`) |
+| 1 | `0x01` | 1 B `u8` | R/W | Charging profile (`BleSetModeCmd` / `switchMode`): `1` = `turbo`, `2` = `smart`, `3` = `custom` |
 | 2 | `0x02` | 1 B `i8` | R | Internal temperature in °C (signed 8-bit) |
 | 3 | `0x03` | 4 B `u32 BE` | R | Port C1 voltage (mV, app divides by `1000.0`) |
 | 4 | `0x04` | 4 B `u32 BE` | R | Port C1 current (mA, app divides by `1000.0`) |
@@ -81,7 +81,7 @@ All 4-byte TLV integers (`ByteUtils.intToFourBytes` / `fourByteToInt`) are **32-
 | 15 | `0x0F` | 4 B `u32 BE` | R | Port A1 power (0.1 W) |
 | 16 | `0x10` | 4 B `u32 BE` | R/W | Port A1 target power (0.1 W) |
 | 17 | `0x11` | 1 B `u8` | R/W | Port A1 output switch |
-| 18 | `0x12` | 1 B `u8` | R/W | `ChargingMode`: `1` = `turbo`, `2` = `smart`, `3` = `custom` |
+| 18 | `0x12` | 1 B `u8` | R/W | 2-in-1 power bank operating mode (`setChargingMode` / `buildControlChargingMode`): `0` = `powerBankMode`, `1` = `chargerMode` (power-bank models only; wall chargers such as `AOC-C025` omit it in `0x04` and reject it in `0x05` with status `0x02`) |
 | 19 | `0x13` | 4 B `u32 BE` | R | Capacity total (denominator) |
 | 20 | `0x14` | 4 B `u32 BE` | R | Capacity current (numerator) |
 | 21 | `0x15` | 4 B `u32 BE` | R | Port C3 voltage (mV) |

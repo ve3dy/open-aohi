@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Bluetooth, FlaskConical } from 'lucide-react';
-import { MODEL_SPECS, type SupportedModelId } from '../protocol/constants';
+import { MODEL_SPECS, SUPPORTED_MODEL_IDS, type SupportedModelId } from '../protocol/constants';
 import { isWebBluetoothAvailable } from '../protocol/transport';
 
 interface ConnectStageProps {
@@ -9,8 +9,6 @@ interface ConnectStageProps {
   onConnectAll: () => void;
   onStartSimulator: (model: SupportedModelId) => void;
 }
-
-const MODEL_IDS = Object.keys(MODEL_SPECS) as SupportedModelId[];
 
 export function ConnectStage({
   connecting,
@@ -81,7 +79,7 @@ export function ConnectStage({
               disabled={connecting}
               onChange={(e) => setSimModel(e.target.value as SupportedModelId)}
             >
-              {MODEL_IDS.map((id) => (
+              {SUPPORTED_MODEL_IDS.map((id) => (
                 <option key={id} value={id}>
                   AOHi {MODEL_SPECS[id].name} ({id})
                 </option>
@@ -117,7 +115,7 @@ export function ConnectStage({
           </div>
 
           <ul className="connect-models">
-            {MODEL_IDS.map((id) => (
+            {SUPPORTED_MODEL_IDS.map((id) => (
               <li key={id}>
                 <span className="connect-model-id">{id}</span>
                 <span className="connect-model-name">{MODEL_SPECS[id].name}</span>

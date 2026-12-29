@@ -7,17 +7,10 @@ import {
   FRAME_MAGIC_1,
   FRAME_MIN_LENGTH,
   FRAME_VERSION_BLE_CONTROL,
-  OTA_ALIGN_BYTES,
-  OTA_CHUNK_SIZE,
-  OTA_FIRMWARE_MAX_BYTES,
-  OTA_FIRMWARE_MIN_BYTES,
-  OTA_GIF_MAX_BYTES,
   PORT_TAGS,
-  UPGRADE_TARGETS,
   formatErrorStatus,
   type ChargingModeValue,
   type PortKey,
-  type UpgradeTargetId,
 } from './constants';
 
 const textDecoder = new TextDecoder('utf-8');
@@ -69,9 +62,9 @@ export interface PortTelemetry {
 }
 
 export interface DynamicTelemetry {
-  deviceMode: number;
   temperatureC: number;
   chargingMode: ChargingModeValue;
+  powerBankMode: number | null;
   capacityTotal: number;
   capacityCurrent: number;
   keepScreenOn: boolean;
@@ -79,21 +72,11 @@ export interface DynamicTelemetry {
 }
 
 export interface ControlPatch {
-  deviceMode?: number;
   chargingMode?: ChargingModeValue;
+  powerBankMode?: number;
   keepScreenOn?: boolean;
   portTargetW?: Partial<Record<PortKey, number>>;
   portSwitch?: Partial<Record<PortKey, boolean>>;
-}
-
-export interface PreparedOta {
-  target: UpgradeTargetId;
-  upgradeType: number;
-  rawSize: number;
-  sendData: Uint8Array;
-  gifChecksum: number | null;
-  chunkCount: number;
-  totalPaddedPayloadBytes: number;
 }
 
 export function u32BeToBytes(value: number): Uint8Array {
@@ -150,6 +133,19 @@ export function computeFrameChecksum(bytes: Uint8Array, endExclusive = bytes.len
   return sum;
 }
 
+function frameFromValidated(raw: Uint8Array): ParsedFrame {
+  const payloadLen = (raw[6] << 8) | raw[7];
+  return {
+    version: raw[2],
+    seq: raw[3],
+    cmd: raw[4],
+    status: raw[5],
+    payload: raw.subarray(8, 8 + payloadLen),
+    checksum: raw[8 + payloadLen],
+    raw,
+  };
+}
+
 export function buildFrame(
   cmd: number,
   seq: number,
@@ -168,13 +164,23 @@ export function buildFrame(
   frame[3] = seq & 0xff;
   frame[4] = cmd & 0xff;
   frame[5] = status & 0xff;
-  frame[6] = (len >>> 8) & 0xff; // 16-bit Big-Endian length
+  frame[6] = (len >>> 8) & 0xff;
   frame[7] = len & 0xff;
   if (len > 0) {
     frame.set(payload, 8);
   }
   frame[8 + len] = computeFrameChecksum(frame, 8 + len);
   return frame;
+}
+
+export function buildParsedFrame(
+  cmd: number,
+  seq: number,
+  payload: Uint8Array = new Uint8Array(0),
+  status = 0x00,
+  version = FRAME_VERSION_BLE_CONTROL,
+): ParsedFrame {
+  return frameFromValidated(buildFrame(cmd, seq, payload, status, version));
 }
 
 export function parseFrame(raw: Uint8Array): ParsedFrame {
@@ -198,15 +204,7 @@ export function parseFrame(raw: Uint8Array): ParsedFrame {
       `Checksum mismatch: expected 0x${expectedChecksum.toString(16).padStart(2, '0')}, got 0x${actualChecksum.toString(16).padStart(2, '0')}`,
     );
   }
-  return {
-    version: raw[2],
-    seq: raw[3],
-    cmd: raw[4],
-    status: raw[5],
-    payload: raw.slice(8, 8 + payloadLen),
-    checksum: actualChecksum,
-    raw: raw.slice(),
-  };
+  return frameFromValidated(raw.slice());
 }
 
 /**
@@ -220,29 +218,30 @@ export class FrameStreamAssembler {
       this.buffer.push(chunk[i]);
     }
     const frames: ParsedFrame[] = [];
+    let head = 0;
 
-    while (this.buffer.length >= FRAME_MIN_LENGTH) {
-      // Align to 55 AA magic header
-      if (this.buffer[0] !== FRAME_MAGIC_0 || this.buffer[1] !== FRAME_MAGIC_1) {
-        this.buffer.shift();
+    while (this.buffer.length - head >= FRAME_MIN_LENGTH) {
+      if (this.buffer[head] !== FRAME_MAGIC_0 || this.buffer[head + 1] !== FRAME_MAGIC_1) {
+        head += 1;
         continue;
       }
-      const payloadLen = (this.buffer[6] << 8) | this.buffer[7];
+      const payloadLen = (this.buffer[head + 6] << 8) | this.buffer[head + 7];
       const totalLen = FRAME_MIN_LENGTH + payloadLen;
-      if (this.buffer.length < totalLen) {
+      if (this.buffer.length - head < totalLen) {
         break;
       }
-      const candidate = new Uint8Array(this.buffer.slice(0, totalLen));
-      const expectedChecksum = computeFrameChecksum(candidate, totalLen - 1);
-      if (candidate[totalLen - 1] !== expectedChecksum) {
-        // False header sync inside stream; advance 1 byte and resync
-        this.buffer.shift();
+      const candidate = new Uint8Array(this.buffer.slice(head, head + totalLen));
+      if (candidate[totalLen - 1] !== computeFrameChecksum(candidate, totalLen - 1)) {
+        head += 1;
         continue;
       }
-      this.buffer.splice(0, totalLen);
-      frames.push(parseFrame(candidate));
+      head += totalLen;
+      frames.push(frameFromValidated(candidate));
     }
 
+    if (head > 0) {
+      this.buffer = head >= this.buffer.length ? [] : this.buffer.slice(head);
+    }
     if (this.buffer.length > 4096) {
       this.buffer.length = 0;
     }
@@ -283,7 +282,7 @@ export function decodeTlv(payload: Uint8Array): TlvEntry[] {
     if (cursor + len > payload.length) {
       break;
     }
-    entries.push({ tag, value: payload.slice(cursor, cursor + len) });
+    entries.push({ tag, value: payload.subarray(cursor, cursor + len) });
     cursor += len;
   }
   return entries;
@@ -300,13 +299,7 @@ function formatMac(bytes: Uint8Array): string {
 }
 
 export function decodeModuleInfo(payload: Uint8Array): ModuleInfo {
-  const info: ModuleInfo = {
-    manufacturer: '',
-    model: '',
-    version: '',
-    sn: '',
-    mac: '',
-  };
+  const info: ModuleInfo = { manufacturer: '', model: '', version: '', sn: '', mac: '' };
   for (const { tag, value } of decodeTlv(payload)) {
     if (tag === 1) info.manufacturer = textDecoder.decode(value);
     else if (tag === 2) info.model = textDecoder.decode(value);
@@ -328,12 +321,7 @@ export function decodeMcuInfo(payload: Uint8Array): McuInfo {
 }
 
 export function decodeOtherInfo(payload: Uint8Array): OtherInfo {
-  const info: OtherInfo = {
-    c1PdVersion: '',
-    c2PdVersion: '',
-    a1PdVersion: '',
-    c3PdVersion: '',
-  };
+  const info: OtherInfo = { c1PdVersion: '', c2PdVersion: '', a1PdVersion: '', c3PdVersion: '' };
   for (const { tag, value } of decodeTlv(payload)) {
     if (tag === 1) info.c1PdVersion = textDecoder.decode(value);
     else if (tag === 2) info.c2PdVersion = textDecoder.decode(value);
@@ -353,9 +341,9 @@ export function createEmptyDynamicTelemetry(): DynamicTelemetry {
     enabled: true,
   });
   return {
-    deviceMode: 0,
     temperatureC: 0,
     chargingMode: ChargingMode.SMART,
+    powerBankMode: null,
     capacityTotal: 0,
     capacityCurrent: 0,
     keepScreenOn: false,
@@ -366,6 +354,42 @@ export function createEmptyDynamicTelemetry(): DynamicTelemetry {
       a1: makePort('a1'),
     },
   };
+}
+
+type PortTagHandler = (port: PortTelemetry, value: Uint8Array) => void;
+
+const PORT_TAG_LOOKUP = new Map<number, { key: PortKey; apply: PortTagHandler }>();
+for (const tags of Object.values(PORT_TAGS)) {
+  PORT_TAG_LOOKUP.set(tags.voltageTag, {
+    key: tags.key,
+    apply: (p, v) => {
+      if (v.length >= 4) p.voltageV = bytesToU32Be(v) / 1000;
+    },
+  });
+  PORT_TAG_LOOKUP.set(tags.currentTag, {
+    key: tags.key,
+    apply: (p, v) => {
+      if (v.length >= 4) p.currentA = bytesToU32Be(v) / 1000;
+    },
+  });
+  PORT_TAG_LOOKUP.set(tags.powerTag, {
+    key: tags.key,
+    apply: (p, v) => {
+      if (v.length >= 4) p.powerW = bytesToU32Be(v) / 10;
+    },
+  });
+  PORT_TAG_LOOKUP.set(tags.targetTag, {
+    key: tags.key,
+    apply: (p, v) => {
+      if (v.length >= 4) p.targetW = bytesToU32Be(v) / 10;
+    },
+  });
+  PORT_TAG_LOOKUP.set(tags.switchTag, {
+    key: tags.key,
+    apply: (p, v) => {
+      if (v.length >= 1) p.enabled = v[0] !== 0;
+    },
+  });
 }
 
 export function decodeDynamicInfo(
@@ -383,83 +407,29 @@ export function decodeDynamicInfo(
   };
 
   for (const { tag, value } of decodeTlv(payload)) {
+    const portTag = PORT_TAG_LOOKUP.get(tag);
+    if (portTag) {
+      portTag.apply(next.ports[portTag.key], value);
+      continue;
+    }
+
     switch (tag) {
       case DynamicTag.DEVICE_MODE:
-        if (value.length >= 1) next.deviceMode = value[0];
+        if (value.length >= 1 && (value[0] === 1 || value[0] === 2 || value[0] === 3)) {
+          next.chargingMode = value[0];
+        }
         break;
       case DynamicTag.TEMPERATURE_C:
         if (value.length >= 1) next.temperatureC = byteToI8(value[0]);
         break;
-      case DynamicTag.C1_VOLTAGE_MV:
-        if (value.length >= 4) next.ports.c1.voltageV = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C1_CURRENT_MA:
-        if (value.length >= 4) next.ports.c1.currentA = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C1_POWER_DW:
-        if (value.length >= 4) next.ports.c1.powerW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C1_TARGET_DW:
-        if (value.length >= 4) next.ports.c1.targetW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C1_SWITCH:
-        if (value.length >= 1) next.ports.c1.enabled = value[0] !== 0;
-        break;
-      case DynamicTag.C2_VOLTAGE_MV:
-        if (value.length >= 4) next.ports.c2.voltageV = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C2_CURRENT_MA:
-        if (value.length >= 4) next.ports.c2.currentA = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C2_POWER_DW:
-        if (value.length >= 4) next.ports.c2.powerW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C2_TARGET_DW:
-        if (value.length >= 4) next.ports.c2.targetW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C2_SWITCH:
-        if (value.length >= 1) next.ports.c2.enabled = value[0] !== 0;
-        break;
-      case DynamicTag.A1_VOLTAGE_MV:
-        if (value.length >= 4) next.ports.a1.voltageV = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.A1_CURRENT_MA:
-        if (value.length >= 4) next.ports.a1.currentA = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.A1_POWER_DW:
-        if (value.length >= 4) next.ports.a1.powerW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.A1_TARGET_DW:
-        if (value.length >= 4) next.ports.a1.targetW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.A1_SWITCH:
-        if (value.length >= 1) next.ports.a1.enabled = value[0] !== 0;
-        break;
-      case DynamicTag.CHARGING_MODE:
-        if (value.length >= 1 && (value[0] === 1 || value[0] === 2 || value[0] === 3)) {
-          next.chargingMode = value[0];
-        }
+      case DynamicTag.POWER_BANK_MODE:
+        if (value.length >= 1) next.powerBankMode = value[0];
         break;
       case DynamicTag.CAPACITY_TOTAL:
         if (value.length >= 4) next.capacityTotal = bytesToU32Be(value);
         break;
       case DynamicTag.CAPACITY_CURRENT:
         if (value.length >= 4) next.capacityCurrent = bytesToU32Be(value);
-        break;
-      case DynamicTag.C3_VOLTAGE_MV:
-        if (value.length >= 4) next.ports.c3.voltageV = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C3_CURRENT_MA:
-        if (value.length >= 4) next.ports.c3.currentA = bytesToU32Be(value) / 1000;
-        break;
-      case DynamicTag.C3_POWER_DW:
-        if (value.length >= 4) next.ports.c3.powerW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C3_TARGET_DW:
-        if (value.length >= 4) next.ports.c3.targetW = bytesToU32Be(value) / 10;
-        break;
-      case DynamicTag.C3_SWITCH:
-        if (value.length >= 1) next.ports.c3.enabled = value[0] !== 0;
         break;
       case DynamicTag.KEEP_SCREEN_ON:
         if (value.length >= 1) next.keepScreenOn = value[0] !== 0;
@@ -473,13 +443,18 @@ export function decodeDynamicInfo(
 
 export function encodeDynamicInfo(telemetry: DynamicTelemetry, ports: PortKey[]): Uint8Array {
   const entries: TlvEntry[] = [
-    { tag: DynamicTag.DEVICE_MODE, value: new Uint8Array([telemetry.deviceMode & 0xff]) },
+    { tag: DynamicTag.DEVICE_MODE, value: new Uint8Array([telemetry.chargingMode & 0xff]) },
     { tag: DynamicTag.TEMPERATURE_C, value: new Uint8Array([i8ToByte(telemetry.temperatureC)]) },
-    { tag: DynamicTag.CHARGING_MODE, value: new Uint8Array([telemetry.chargingMode & 0xff]) },
     { tag: DynamicTag.CAPACITY_TOTAL, value: u32BeToBytes(telemetry.capacityTotal) },
     { tag: DynamicTag.CAPACITY_CURRENT, value: u32BeToBytes(telemetry.capacityCurrent) },
     { tag: DynamicTag.KEEP_SCREEN_ON, value: new Uint8Array([telemetry.keepScreenOn ? 1 : 0]) },
   ];
+  if (telemetry.powerBankMode !== null) {
+    entries.push({
+      tag: DynamicTag.POWER_BANK_MODE,
+      value: new Uint8Array([telemetry.powerBankMode & 0xff]),
+    });
+  }
 
   for (const key of ports) {
     const tags = PORT_TAGS[key];
@@ -497,13 +472,16 @@ export function encodeDynamicInfo(telemetry: DynamicTelemetry, ports: PortKey[])
 
 export function encodeControlTlvs(patch: ControlPatch): Uint8Array {
   const entries: TlvEntry[] = [];
-  if (patch.deviceMode !== undefined) {
-    entries.push({ tag: DynamicTag.DEVICE_MODE, value: new Uint8Array([patch.deviceMode & 0xff]) });
-  }
   if (patch.chargingMode !== undefined) {
     entries.push({
-      tag: DynamicTag.CHARGING_MODE,
+      tag: DynamicTag.DEVICE_MODE,
       value: new Uint8Array([patch.chargingMode & 0xff]),
+    });
+  }
+  if (patch.powerBankMode !== undefined) {
+    entries.push({
+      tag: DynamicTag.POWER_BANK_MODE,
+      value: new Uint8Array([patch.powerBankMode & 0xff]),
     });
   }
   if (patch.keepScreenOn !== undefined) {
@@ -533,222 +511,6 @@ export function encodeControlTlvs(patch: ControlPatch): Uint8Array {
     }
   }
   return encodeTlv(entries);
-}
-
-export interface GifHeaderInfo {
-  version: 'GIF89a' | 'GIF87a';
-  width: number;
-  height: number;
-  hasGlobalColorTable: boolean;
-  globalColorCount: number;
-  matchesChargerCanvas: boolean;
-}
-
-export function inspectGifHeader(raw: Uint8Array): GifHeaderInfo | null {
-  if (raw.length < 13) return null;
-  const sig = String.fromCharCode(raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]);
-  if (sig !== 'GIF89a' && sig !== 'GIF87a') return null;
-  const width = raw[6] | (raw[7] << 8);
-  const height = raw[8] | (raw[9] << 8);
-  const packed = raw[10];
-  const hasGlobalColorTable = (packed & 0x80) !== 0;
-  const globalColorCount = hasGlobalColorTable ? 1 << ((packed & 0x07) + 1) : 0;
-  return {
-    version: sig,
-    width,
-    height,
-    hasGlobalColorTable,
-    globalColorCount,
-    matchesChargerCanvas: sig === 'GIF89a' && width === 190 && height === 190,
-  };
-}
-
-export interface OtaValidationResult {
-  ok: boolean;
-  error: string | null;
-}
-
-function detectNonFirmwareKind(raw: Uint8Array): string | null {
-  if (inspectGifHeader(raw)) return 'a GIF image';
-  if (
-    raw.length >= 8 &&
-    raw[0] === 0x89 &&
-    raw[1] === 0x50 &&
-    raw[2] === 0x4e &&
-    raw[3] === 0x47 &&
-    raw[4] === 0x0d &&
-    raw[5] === 0x0a &&
-    raw[6] === 0x1a &&
-    raw[7] === 0x0a
-  ) {
-    return 'a PNG image';
-  }
-  if (raw.length >= 3 && raw[0] === 0xff && raw[1] === 0xd8 && raw[2] === 0xff) {
-    return 'a JPEG image';
-  }
-  if (
-    raw.length >= 12 &&
-    raw[0] === 0x52 &&
-    raw[1] === 0x49 &&
-    raw[2] === 0x46 &&
-    raw[3] === 0x46 &&
-    raw[8] === 0x57 &&
-    raw[9] === 0x45 &&
-    raw[10] === 0x42 &&
-    raw[11] === 0x50
-  ) {
-    return 'a WebP image';
-  }
-  if (raw.length >= 4 && raw[0] === 0x50 && raw[1] === 0x4b && raw[2] === 0x03 && raw[3] === 0x04) {
-    return 'a ZIP archive';
-  }
-  if (
-    raw.length >= 5 &&
-    raw[0] === 0x25 &&
-    raw[1] === 0x50 &&
-    raw[2] === 0x44 &&
-    raw[3] === 0x46 &&
-    raw[4] === 0x2d
-  ) {
-    return 'a PDF document';
-  }
-  const probeLen = Math.min(raw.length, 64);
-  if (probeLen >= 8) {
-    let allText = true;
-    for (let i = 0; i < probeLen; i += 1) {
-      const b = raw[i];
-      const okText = b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b <= 0x7e);
-      if (!okText) {
-        allText = false;
-        break;
-      }
-    }
-    if (allText) {
-      const head = new TextDecoder('ascii').decode(raw.subarray(0, probeLen)).trimStart();
-      if (/^(<!DOCTYPE|<html|<svg|<\?xml|\{)/i.test(head)) {
-        return 'markup or JSON text';
-      }
-    }
-  }
-  return null;
-}
-
-export function validateOtaImage(raw: Uint8Array, target: UpgradeTargetId): OtaValidationResult {
-  if (raw.length === 0) {
-    return { ok: false, error: 'File is empty.' };
-  }
-
-  if (target === 'GIF') {
-    if (raw.length > OTA_GIF_MAX_BYTES) {
-      return {
-        ok: false,
-        error: `Image is ${raw.length.toLocaleString('en-US')} B, above the ${(OTA_GIF_MAX_BYTES / 1024).toFixed(0)} KiB safety limit.`,
-      };
-    }
-    const gif = inspectGifHeader(raw);
-    if (!gif) {
-      return {
-        ok: false,
-        error: 'Blocked: file does not have a valid GIF89a header.',
-      };
-    }
-    if (gif.version !== 'GIF89a') {
-      return {
-        ok: false,
-        error: `Blocked: found ${gif.version}, but the charger expects GIF89a.`,
-      };
-    }
-    if (!gif.matchesChargerCanvas) {
-      return {
-        ok: false,
-        error: `Blocked: GIF dimensions are ${gif.width} × ${gif.height}, expected 190 × 190.`,
-      };
-    }
-    if (raw[raw.length - 1] !== 0x3b) {
-      return {
-        ok: false,
-        error: 'Blocked: GIF is truncated or missing the 0x3B trailer byte.',
-      };
-    }
-    return { ok: true, error: null };
-  }
-
-  const badKind = detectNonFirmwareKind(raw);
-  if (badKind) {
-    return {
-      ok: false,
-      error: `Blocked to prevent bricking: file is ${badKind}, not ${UPGRADE_TARGETS[target].label}.`,
-    };
-  }
-  if (raw.length < OTA_FIRMWARE_MIN_BYTES) {
-    return {
-      ok: false,
-      error: `Blocked: firmware image is too small (${raw.length} B, minimum ${OTA_FIRMWARE_MIN_BYTES} B).`,
-    };
-  }
-  if (raw.length > OTA_FIRMWARE_MAX_BYTES) {
-    return {
-      ok: false,
-      error: `Blocked: firmware image exceeds the ${(OTA_FIRMWARE_MAX_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
-    };
-  }
-  return { ok: true, error: null };
-}
-
-export function computeGifChecksum(raw: Uint8Array): number {
-  let sum = 0;
-  for (let i = 0; i < raw.length; i += 1) {
-    sum = (sum + raw[i]) >>> 0;
-  }
-  return sum >>> 0;
-}
-
-export function prepareOtaPayload(raw: Uint8Array, target: UpgradeTargetId): PreparedOta {
-  const spec = UPGRADE_TARGETS[target];
-  let sendData: Uint8Array;
-  let gifChecksum: number | null = null;
-
-  if (spec.appendsGifChecksum) {
-    gifChecksum = computeGifChecksum(raw);
-    sendData = new Uint8Array(raw.length + 4);
-    sendData.set(raw, 0);
-    sendData.set(u32LeToBytes(gifChecksum), raw.length);
-  } else {
-    sendData = raw.slice();
-  }
-
-  const chunkCount = Math.max(1, Math.ceil(sendData.length / OTA_CHUNK_SIZE));
-  let totalPaddedPayloadBytes = 0;
-  for (let offset = 0; offset < sendData.length; offset += OTA_CHUNK_SIZE) {
-    const chunkLen = Math.min(OTA_CHUNK_SIZE, sendData.length - offset);
-    const pad = (OTA_ALIGN_BYTES - (chunkLen & 0x0f)) & 0x0f;
-    totalPaddedPayloadBytes += 4 + chunkLen + pad;
-  }
-
-  return {
-    target,
-    upgradeType: spec.upgradeType,
-    rawSize: raw.length,
-    sendData,
-    gifChecksum,
-    chunkCount,
-    totalPaddedPayloadBytes,
-  };
-}
-
-export function buildUpgradeStartPayload(upgradeType: number, totalSize: number): Uint8Array {
-  const out = new Uint8Array(5);
-  out[0] = upgradeType & 0xff;
-  out.set(u32LeToBytes(totalSize), 1);
-  return out;
-}
-
-export function buildUpgradeDataPayload(offset: number, chunk: Uint8Array): Uint8Array {
-  const pad = (OTA_ALIGN_BYTES - (chunk.length & 0x0f)) & 0x0f;
-  const out = new Uint8Array(4 + chunk.length + pad);
-  out.set(u32LeToBytes(offset), 0);
-  out.set(chunk, 4);
-  return out;
 }
 
 export function bytesToHex(bytes: Uint8Array, maxBytes?: number): string {

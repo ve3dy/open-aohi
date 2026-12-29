@@ -62,7 +62,7 @@ export const DynamicTag = {
   A1_POWER_DW: 0x0f,
   A1_TARGET_DW: 0x10,
   A1_SWITCH: 0x11,
-  CHARGING_MODE: 0x12,
+  POWER_BANK_MODE: 0x12,
   CAPACITY_TOTAL: 0x13,
   CAPACITY_CURRENT: 0x14,
   C3_VOLTAGE_MV: 0x15,
@@ -81,6 +81,12 @@ export const ChargingMode = {
 
 export type ChargingModeValue = (typeof ChargingMode)[keyof typeof ChargingMode];
 
+export const CHARGING_MODES: readonly ChargingModeValue[] = [
+  ChargingMode.TURBO,
+  ChargingMode.SMART,
+  ChargingMode.CUSTOM,
+];
+
 export const CHARGING_MODE_META: Record<
   ChargingModeValue,
   { id: ChargingModeValue; name: string; subtitle: string; code: string }
@@ -89,19 +95,19 @@ export const CHARGING_MODE_META: Record<
     id: ChargingMode.TURBO,
     name: 'Turbo',
     subtitle: 'Peak priority on primary USB-C',
-    code: 'TAG 0x12 = 1',
+    code: 'TAG 0x01 = 1',
   },
   [ChargingMode.SMART]: {
     id: ChargingMode.SMART,
     name: 'Smart',
     subtitle: 'Dynamic AI load balancing across ports',
-    code: 'TAG 0x12 = 2',
+    code: 'TAG 0x01 = 2',
   },
   [ChargingMode.CUSTOM]: {
     id: ChargingMode.CUSTOM,
     name: 'Custom',
     subtitle: 'Manual per-port wattage budgets',
-    code: 'TAG 0x12 = 3',
+    code: 'TAG 0x01 = 3',
   },
 };
 
@@ -173,6 +179,12 @@ export interface ModelSpec {
   defaultTargetsW: Record<PortKey, number>;
   hasBatteryCapacity: boolean;
 }
+
+export const SUPPORTED_MODEL_IDS: readonly SupportedModelId[] = [
+  'AOC-C025',
+  'AOC-C024',
+  'AOC-P017',
+];
 
 export const MODEL_SPECS: Record<SupportedModelId, ModelSpec> = {
   'AOC-C025': {

@@ -1,6 +1,7 @@
 import {
   BleCommand,
   ChargingMode,
+  DynamicTag,
   MODEL_SPECS,
   type ChargingModeValue,
   type PortKey,
@@ -9,9 +10,9 @@ import {
 import {
   buildFrame,
   bytesToU32Le,
-  computeGifChecksum,
   createEmptyDynamicTelemetry,
   decodeDynamicInfo,
+  decodeTlv,
   encodeDynamicInfo,
   encodeTlv,
   encodeUtf8Tlv,
@@ -19,6 +20,7 @@ import {
   type DynamicTelemetry,
   type ParsedFrame,
 } from './codec';
+import { computeGifChecksum } from './ota';
 import type { ChargerTransport } from './transport';
 
 interface SimDevicePreset {
@@ -63,7 +65,7 @@ export class SimulatedChargerTransport implements ChargerTransport {
   private readonly disconnectListeners = new Set<() => void>();
   private telemetry: DynamicTelemetry;
   private connected = false;
-  private tickTimer: number | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
   private tickCount = 0;
   private ota: SimOtaState | null = null;
   private mcuVersion = 'v2.4.18';
@@ -82,8 +84,8 @@ export class SimulatedChargerTransport implements ChargerTransport {
   private buildInitialTelemetry(modelId: SupportedModelId): DynamicTelemetry {
     const spec = MODEL_SPECS[modelId];
     const t = createEmptyDynamicTelemetry();
-    t.deviceMode = 1;
     t.chargingMode = ChargingMode.SMART;
+    t.powerBankMode = spec.hasBatteryCapacity ? 1 : null;
     t.keepScreenOn = true;
     t.capacityTotal = spec.hasBatteryCapacity ? 27600 : 0;
     t.capacityCurrent = spec.hasBatteryCapacity ? 23180 : 0;
@@ -160,17 +162,17 @@ export class SimulatedChargerTransport implements ChargerTransport {
 
   async connect(): Promise<void> {
     this.connected = true;
-    this.tickTimer = globalThis.setInterval(() => {
+    this.tickTimer = setInterval(() => {
       if (!this.connected) return;
       this.tickCount += 1;
       this.recomputeElectricals(this.telemetry, this.tickCount);
-    }, 1000) as unknown as number;
+    }, 1000);
   }
 
   async disconnect(): Promise<void> {
     this.connected = false;
     if (this.tickTimer !== null) {
-      globalThis.clearInterval(this.tickTimer);
+      clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
   }
@@ -190,9 +192,7 @@ export class SimulatedChargerTransport implements ChargerTransport {
 
     const delayMs = req.cmd === BleCommand.UPGRADE_DATA ? Math.min(12, this.latencyMs) : this.latencyMs;
     if (delayMs > 0) {
-      const pause = Promise.withResolvers<void>();
-      globalThis.setTimeout(pause.resolve, delayMs);
-      await pause.promise;
+      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
     }
     if (!this.connected) return;
 
@@ -243,6 +243,13 @@ export class SimulatedChargerTransport implements ChargerTransport {
         break;
       }
       case BleCommand.CONTROL: {
+        if (
+          !spec.hasBatteryCapacity &&
+          decodeTlv(req.payload).some((entry) => entry.tag === DynamicTag.POWER_BANK_MODE)
+        ) {
+          this.emitRaw(buildFrame(req.cmd, req.seq, new Uint8Array(0), 0x02));
+          break;
+        }
         this.telemetry = decodeDynamicInfo(req.payload, this.telemetry);
         this.recomputeElectricals(this.telemetry, this.tickCount);
         this.emitRaw(buildFrame(req.cmd, req.seq, new Uint8Array(0), 0x00));

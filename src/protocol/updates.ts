@@ -116,6 +116,10 @@ export function evaluateFirmwareUpdates(
   };
 }
 
+export function formatFirmwareUpdates(updates: readonly FirmwareCheckEntry[]): string {
+  return updates.map((u) => `${u.label} ${u.installed} to ${u.latest}`).join(', ');
+}
+
 export async function fetchFirmwareManifest(
   url = './firmware-manifest.json',
 ): Promise<FirmwareManifest> {

@@ -14,14 +14,11 @@ import {
 import {
   FrameStreamAssembler,
   buildFrame,
-  buildUpgradeDataPayload,
-  buildUpgradeStartPayload,
   byteToI8,
   bytesToHex,
   bytesToU32Be,
   bytesToU32Le,
   computeFrameChecksum,
-  computeGifChecksum,
   createEmptyDynamicTelemetry,
   decodeDynamicInfo,
   decodeMcuInfo,
@@ -30,17 +27,23 @@ import {
   decodeTlv,
   encodeControlTlvs,
   encodeDynamicInfo,
-  inspectGifHeader,
   parseFrame,
-  prepareOtaPayload,
   u32BeToBytes,
   u32LeToBytes,
-  validateOtaImage,
 } from './codec';
+import {
+  buildUpgradeDataPayload,
+  buildUpgradeStartPayload,
+  computeGifChecksum,
+  inspectGifHeader,
+  prepareOtaPayload,
+  validateOtaImage,
+} from './ota';
 import { AohiClient, formatBluetoothError } from './transport';
 import {
   compareVersions,
   evaluateFirmwareUpdates,
+  formatFirmwareUpdates,
   getInstalledFirmwareVersions,
   parseVersionTuple,
   type FirmwareManifest,
@@ -110,9 +113,9 @@ describe('TLV & mixed endianness', () => {
 
   it('round-trips all 26 dynamic TLV tags with BE u32 electrical values', () => {
     const initial = createEmptyDynamicTelemetry();
-    initial.deviceMode = 2;
     initial.temperatureC = -4;
     initial.chargingMode = ChargingMode.CUSTOM;
+    initial.powerBankMode = 1;
     initial.capacityTotal = 27600;
     initial.capacityCurrent = 21000;
     initial.keepScreenOn = true;
@@ -126,6 +129,7 @@ describe('TLV & mixed endianness', () => {
 
     expect(decoded.temperatureC).toBe(-4);
     expect(decoded.chargingMode).toBe(ChargingMode.CUSTOM);
+    expect(decoded.powerBankMode).toBe(1);
     expect(decoded.keepScreenOn).toBe(true);
     expect(decoded.capacityTotal).toBe(27600);
     expect(decoded.capacityCurrent).toBe(21000);
@@ -135,14 +139,27 @@ describe('TLV & mixed endianness', () => {
     expect(decoded.ports.a1.enabled).toBe(false);
   });
 
-  it('encodes 0x05 control TLVs in Big-Endian for target wattage (0.1W units)', () => {
+  it('encodes charging profile switching on Tag 0x01 (BleSetModeCmd) and target wattage in BE 0.1W units', () => {
+    const turboTlv = encodeControlTlvs({ chargingMode: ChargingMode.TURBO });
+    expect(Array.from(turboTlv)).toEqual([DynamicTag.DEVICE_MODE, 0x01, 0x01]);
+    expect(bytesToHex(buildFrame(BleCommand.CONTROL, 0x01, turboTlv))).toBe(
+      '55 AA 00 01 05 00 00 03 01 01 01 0B',
+    );
+
     const tlvBytes = encodeControlTlvs({
       chargingMode: ChargingMode.TURBO,
+      powerBankMode: 0,
       keepScreenOn: true,
       portTargetW: { c1: 140 },
       portSwitch: { c2: false },
     });
     const entries = decodeTlv(tlvBytes);
+    expect(entries.find((e) => e.tag === DynamicTag.DEVICE_MODE)?.value).toEqual(
+      new Uint8Array([ChargingMode.TURBO]),
+    );
+    expect(entries.find((e) => e.tag === DynamicTag.POWER_BANK_MODE)?.value).toEqual(
+      new Uint8Array([0]),
+    );
     const targetEntry = entries.find((e) => e.tag === DynamicTag.C1_TARGET_DW);
     expect(targetEntry).toBeDefined();
     // 140.0W -> 1400 (0x00000578) Big-Endian
@@ -195,6 +212,19 @@ describe('OTA GIF checksum & 16-byte chunk padding', () => {
     const frame = buildFrame(BleCommand.UPGRADE_DATA, 0, fullChunk);
     expect(frame.length).toBe(141);
     expect(computeFrameChecksum(frame, frame.length - 1)).toBe(frame[frame.length - 1]);
+
+    // Verify O(1) totalPaddedPayloadBytes matches exact chunk sum across boundary lengths
+    for (const len of [0, 1, 16, 17, 128, 129, 517]) {
+      const plan = prepareOtaPayload(new Uint8Array(len), 'MCU');
+      let expected = 0;
+      for (let off = 0; off < plan.sendData.length; off += 128) {
+        expected += buildUpgradeDataPayload(
+          off,
+          plan.sendData.subarray(off, Math.min(off + 128, plan.sendData.length)),
+        ).length;
+      }
+      expect(plan.totalPaddedPayloadBytes).toBe(expected);
+    }
   });
 });
 
@@ -204,17 +234,23 @@ describe('SimulatedChargerTransport + AohiClient end-to-end', () => {
     const client = new AohiClient(transport);
     await client.connect();
 
-    const mod = await client.getModuleInfo();
-    const mcu = await client.getMcuInfo();
-    const other = await client.getOtherInfo();
-    const dyn = await client.getDynamicInfo();
+    const { moduleInfo: mod, mcuInfo: mcu, otherInfo: other, telemetry: dyn } =
+      await client.readDeviceSnapshot();
 
     expect(mod.model).toBe('AOC-C025');
     expect(mcu.model).toBe('BAT32G139');
     expect(other.c3PdVersion).toContain('PD');
     expect(dyn.ports.c1.powerW).toBeGreaterThan(0);
 
-    await client.sendControl({ chargingMode: ChargingMode.CUSTOM, portTargetW: { c1: 65 } });
+    await client.sendControl({ chargingMode: ChargingMode.TURBO });
+    const afterTurbo = await client.getDynamicInfo();
+    expect(afterTurbo.chargingMode).toBe(ChargingMode.TURBO);
+    expect(afterTurbo.powerBankMode).toBeNull();
+
+    await expect(client.sendControl({ powerBankMode: 1 })).rejects.toThrow(/ERR_0x02/);
+
+    await client.sendControl({ chargingMode: ChargingMode.CUSTOM });
+    await client.sendControl({ portTargetW: { c1: 65 } });
     const afterCap = await client.getDynamicInfo();
     expect(afterCap.chargingMode).toBe(ChargingMode.CUSTOM);
     expect(afterCap.ports.c1.targetW).toBe(65);
@@ -238,6 +274,29 @@ describe('SimulatedChargerTransport + AohiClient end-to-end', () => {
     const afterReset = await client.getDynamicInfo();
     expect(afterReset.chargingMode).toBe(ChargingMode.SMART);
     expect(afterReset.ports.c1.targetW).toBe(140);
+
+    await client.disconnect();
+  });
+
+  it('aborts OTA streaming cleanly when AbortSignal fires mid-transfer', async () => {
+    const transport = new SimulatedChargerTransport('AOC-C025', 0);
+    const client = new AohiClient(transport);
+    await client.connect();
+
+    const controller = new AbortController();
+    const phases: string[] = [];
+    await expect(
+      client.flashOta(
+        createSyntheticTestBin(1024),
+        'GIF',
+        (p) => {
+          phases.push(p.phase);
+          if (p.phase === 'streaming' && p.chunkIndex === 2) controller.abort();
+        },
+        controller.signal,
+      ),
+    ).rejects.toThrow(/cancelled/);
+    expect(phases[phases.length - 1]).toBe('aborted');
 
     await client.disconnect();
   });
@@ -289,7 +348,8 @@ describe('Live AOC-C025 captures and GIF89a validation', () => {
       ),
     );
     const dyn = decodeDynamicInfo(dynFrame.payload);
-    expect(dyn.deviceMode).toBe(2);
+    expect(dyn.chargingMode).toBe(ChargingMode.SMART);
+    expect(dyn.powerBankMode).toBeNull();
     expect(dyn.temperatureC).toBe(26);
     expect(dyn.ports.c1.powerW).toBe(0);
 
@@ -297,7 +357,7 @@ describe('Live AOC-C025 captures and GIF89a validation', () => {
     const emptyDynFrame = parseFrame(fromHex('55 aa 00 00 04 00 00 00 03'));
     const preserved = decodeDynamicInfo(emptyDynFrame.payload, dyn);
     expect(preserved.temperatureC).toBe(26);
-    expect(preserved.deviceMode).toBe(2);
+    expect(preserved.chargingMode).toBe(ChargingMode.SMART);
   });
 
   it('validates 190x190 GIF89a headers for AOC-C025/C024 animation uploads', () => {
@@ -483,6 +543,7 @@ describe('Firmware update manifest comparison', () => {
     expect(updateRes.updates).toHaveLength(1);
     expect(updateRes.updates[0]?.target).toBe('MCU');
     expect(updateRes.updates[0]?.latest).toBe('0.1.2');
+    expect(formatFirmwareUpdates(updateRes.updates)).toBe('MCU Firmware 0.1.1 to 0.1.2');
 
     const upToDateRes = evaluateFirmwareUpdates(
       'AOC-C025',

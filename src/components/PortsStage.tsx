@@ -1,8 +1,8 @@
 import { useRef } from 'react';
 import type { DynamicTelemetry } from '../protocol/codec';
 import {
+  CHARGING_MODES,
   CHARGING_MODE_META,
-  ChargingMode,
   PORT_TAGS,
   type ChargingModeValue,
   type ModelSpec,
@@ -20,7 +20,6 @@ interface PortsStageProps {
   onSetChargingMode: (mode: ChargingModeValue) => void;
 }
 
-const MODES: ChargingModeValue[] = [ChargingMode.TURBO, ChargingMode.SMART, ChargingMode.CUSTOM];
 const CELLS = 28;
 
 export function PortsStage({
@@ -58,7 +57,7 @@ export function PortsStage({
               style={{ width: `${segPill.width}px`, transform: `translateX(${segPill.x}px)` }}
             />
           )}
-          {MODES.map((mode) => (
+          {CHARGING_MODES.map((mode) => (
             <button
               key={mode}
               type="button"

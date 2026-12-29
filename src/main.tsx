@@ -14,5 +14,3 @@ createRoot(rootEl).render(
     <App />
   </StrictMode>,
 );
-
-// Service worker registration and update notifications live in App.tsx.

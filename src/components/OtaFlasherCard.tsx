@@ -21,10 +21,14 @@ import {
   type ModelSpec,
   type UpgradeTargetId,
 } from '../protocol/constants';
-import { inspectGifHeader, prepareOtaPayload, validateOtaImage } from '../protocol/codec';
+import { inspectGifHeader, prepareOtaPayload, validateOtaImage } from '../protocol/ota';
 import { createSyntheticTestBin } from '../protocol/simulator';
 import type { OtaProgress } from '../protocol/transport';
-import type { FirmwareCheckResult, FirmwareComponentTarget } from '../protocol/updates';
+import {
+  formatFirmwareUpdates,
+  type FirmwareCheckResult,
+  type FirmwareComponentTarget,
+} from '../protocol/updates';
 
 interface OtaFlasherCardProps {
   spec: ModelSpec;
@@ -37,7 +41,7 @@ interface OtaFlasherCardProps {
   checkingUpdates: boolean;
   updateCheckError: string | null;
   onCheckUpdates: () => void;
-  onFlash: (data: Uint8Array, target: UpgradeTargetId) => Promise<void>;
+  onFlash: (data: Uint8Array, target: UpgradeTargetId) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -64,10 +68,14 @@ interface FlashedGif {
 }
 
 function loadFlashedGif(modelId: string): FlashedGif | null {
-  const raw = localStorage.getItem(LAST_GIF_KEY + modelId);
-  if (!raw) return null;
-  const { name, at, b64 } = JSON.parse(raw) as { name: string; at: number; b64: string };
-  return { name, at, bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) };
+  try {
+    const raw = localStorage.getItem(LAST_GIF_KEY + modelId);
+    if (!raw) return null;
+    const { name, at, b64 } = JSON.parse(raw) as { name: string; at: number; b64: string };
+    return { name, at, bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) };
+  } catch {
+    return null;
+  }
 }
 
 function saveFlashedGif(modelId: string, gif: FlashedGif): void {
@@ -120,15 +128,6 @@ export function OtaFlasherCard({
     setFlashedGif(isSimulated ? null : loadFlashedGif(spec.id));
   }, [spec.id, isSimulated]);
 
-  // Remember the last GIF the charger verified (0x09 = 0x01) so this page can show what it is playing
-  useEffect(() => {
-    if (progress?.phase !== 'done' || target !== 'GIF' || !fileBytes || !fileName) return;
-    const gif = { name: fileName, at: Date.now(), bytes: fileBytes };
-    setFlashedGif(gif);
-    if (!isSimulated) saveFlashedGif(spec.id, gif);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress?.phase]);
-
   const targets: UpgradeTargetId[] = [
     'GIF',
     'MCU',
@@ -176,6 +175,19 @@ export function OtaFlasherCard({
   };
 
   const loadFile = async (file: File) => loadBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+
+  const handleStartFlash = async () => {
+    if (!fileBytes) return;
+    const bytesToFlash = fileBytes;
+    const nameToFlash = fileName;
+    const targetToFlash = target;
+    const ok = await onFlash(bytesToFlash, targetToFlash);
+    if (ok && targetToFlash === 'GIF' && nameToFlash) {
+      const gif = { name: nameToFlash, at: Date.now(), bytes: bytesToFlash };
+      setFlashedGif(gif);
+      if (!isSimulated) saveFlashedGif(spec.id, gif);
+    }
+  };
 
   const needsRiskAck = targetSpec.risk === 'firmware';
   const canStart =
@@ -262,8 +274,8 @@ export function OtaFlasherCard({
               ? updateCheckError
               : checkingUpdates
                 ? 'Checking installed firmware against the Open AOHI manifest…'
-                : firmwareCheck?.status === 'update-available'
-                  ? `Update listed: ${firmwareCheck.updates.map((u) => `${u.label} ${u.installed} to ${u.latest}`).join(', ')}.`
+                  : firmwareCheck?.status === 'update-available'
+                    ? `Update listed: ${formatFirmwareUpdates(firmwareCheck.updates)}.`
                   : firmwareCheck?.status === 'up-to-date'
                     ? `Installed versions match the Open AOHI manifest (updated ${firmwareCheck.manifestUpdatedAt}).`
                     : firmwareCheck?.status === 'unlisted'
@@ -430,7 +442,7 @@ export function OtaFlasherCard({
             type="button"
             className="btn btn-primary"
             disabled={!canStart}
-            onClick={() => fileBytes && void onFlash(fileBytes, target)}
+            onClick={() => void handleStartFlash()}
           >
             <Play size={16} strokeWidth={1.6} />
             {flashing ? 'Flashing…' : 'Start flash'}
