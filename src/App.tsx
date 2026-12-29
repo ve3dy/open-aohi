@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  Bluetooth,
   BluetoothOff,
   LayoutGrid,
+  LogOut,
   Moon,
   RefreshCw,
   SlidersHorizontal,
@@ -34,7 +34,6 @@ import {
 import {
   AohiClient,
   WebBluetoothTransport,
-  isWebBluetoothAvailable,
   type FrameLogEntry,
   type OtaProgress,
 } from './protocol/transport';
@@ -43,6 +42,7 @@ import { OverviewStage, type TelemetrySample } from './components/OverviewStage'
 import { PortsStage } from './components/PortsStage';
 import { OtaFlasherCard } from './components/OtaFlasherCard';
 import { ConsoleCard } from './components/ConsoleCard';
+import { ConnectStage } from './components/ConnectStage';
 
 type NavView = 'overview' | 'ports' | 'ota' | 'inspector';
 
@@ -253,12 +253,10 @@ export function App() {
   );
 
   useEffect(() => {
-    void startSimulator('AOC-C025');
     return () => {
       void teardownClient();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [teardownClient]);
 
   useEffect(() => {
     stopPolling();
@@ -418,32 +416,36 @@ export function App() {
           <Zap size={18} strokeWidth={1.6} />
         </button>
 
-        <nav className="top-nav" aria-label="Primary navigation">
-          {navItems.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={view === id ? 'page' : undefined}
-              className="nav-item"
-              onClick={() => setView(id)}
-            >
-              <Icon size={16} strokeWidth={1.6} />
-              {label}
-            </button>
-          ))}
-        </nav>
+        {connected && (
+          <nav className="top-nav" aria-label="Primary navigation">
+            {navItems.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={view === id ? 'page' : undefined}
+                className="nav-item"
+                onClick={() => setView(id)}
+              >
+                <Icon size={16} strokeWidth={1.6} />
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
 
         <div className="topbar-right">
-          <div className="device-summary">
-            <span className="device-name">
-              <span className={`status-pip status-pip-${connMode}`} aria-hidden="true" />
-              {spec.id}
-            </span>
-            <span className="device-meta">
-              {connMode === 'ble' ? 'Live' : connMode === 'simulated' ? 'Simulated' : 'Offline'}
-              {mcuInfo?.version ? ` · ${mcuInfo.version}` : ''}
-            </span>
-          </div>
+          {connected && (
+            <div className="device-summary">
+              <span className="device-name">
+                <span className={`status-pip status-pip-${connMode}`} aria-hidden="true" />
+                {spec.id}
+              </span>
+              <span className="device-meta">
+                {connMode === 'ble' ? 'Live' : 'Simulated'}
+                {mcuInfo?.version ? ` · ${mcuInfo.version}` : ''}
+              </span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -455,7 +457,7 @@ export function App() {
             {theme === 'dark' ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}
           </button>
 
-          {connMode === 'ble' ? (
+          {connMode === 'ble' && (
             <button
               type="button"
               className="btn btn-danger"
@@ -465,26 +467,45 @@ export function App() {
               <BluetoothOff size={16} strokeWidth={1.6} />
               Disconnect
             </button>
-          ) : (
+          )}
+          {connMode === 'simulated' && (
             <button
               type="button"
-              className="btn btn-primary"
-              disabled={connecting || flashing}
-              onClick={() => void connectBle()}
-              title={
-                isWebBluetoothAvailable()
-                  ? 'Pair an AOHi charger over Web Bluetooth'
-                  : 'Web Bluetooth needs Chromium on desktop or Android, or Bluefy on iOS'
-              }
+              className="btn"
+              disabled={flashing}
+              onClick={() => void teardownClient()}
             >
-              <Bluetooth size={16} strokeWidth={1.6} />
-              {connecting ? 'Pairing…' : 'Connect'}
+              <LogOut size={16} strokeWidth={1.6} />
+              Exit simulator
             </button>
           )}
         </div>
       </header>
 
       <main className="main-stage">
+        {errorMsg && (
+          <div className="notice" role="alert">
+            <AlertTriangle size={16} strokeWidth={1.6} />
+            <span className="notice-text">{errorMsg}</span>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label="Dismiss alert"
+              onClick={() => setErrorMsg(null)}
+            >
+              <X size={16} strokeWidth={1.6} />
+            </button>
+          </div>
+        )}
+
+        {!connected ? (
+          <ConnectStage
+            connecting={connecting}
+            onConnect={() => void connectBle()}
+            onStartSimulator={(model) => void startSimulator(model)}
+          />
+        ) : (
+          <>
         <div className="stage-header">
           <h1 className="stage-title">{pageTitles[view]}</h1>
 
@@ -526,10 +547,10 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              aria-label={connected ? 'Poll telemetry now' : 'Start simulated charger'}
-              title={connected ? 'Poll now' : 'Start simulator'}
+              aria-label="Poll telemetry now"
+              title="Poll now"
               disabled={flashing}
-              onClick={() => void (connected ? pollOnce() : startSimulator(simModel))}
+              onClick={() => void pollOnce()}
             >
               <RefreshCw size={16} strokeWidth={1.6} />
             </button>
@@ -547,21 +568,6 @@ export function App() {
             </button>
           </div>
         </div>
-
-        {errorMsg && (
-          <div className="notice" role="alert">
-            <AlertTriangle size={16} strokeWidth={1.6} />
-            <span className="notice-text">{errorMsg}</span>
-            <button
-              type="button"
-              className="icon-btn icon-btn-sm"
-              aria-label="Dismiss alert"
-              onClick={() => setErrorMsg(null)}
-            >
-              <X size={16} strokeWidth={1.6} />
-            </button>
-          </div>
-        )}
 
           {view === 'overview' && (
             <OverviewStage
@@ -611,6 +617,8 @@ export function App() {
               onFactoryReset={handleFactoryReset}
             />
           )}
+          </>
+        )}
       </main>
     </div>
   );

@@ -11,5 +11,5 @@ for _ in $(seq 40); do curl -sf http://127.0.0.1:5199/ >/dev/null && break; slee
 log=$( { node .unlazy/shot.mjs "$out/shot" 1440 900 dark; node .unlazy/shot.mjs "$out/shot" 390 844 dark; } 2>&1 )
 echo "$log"
 if grep -q ERRORS <<<"$log"; then exit 1; fi
-n=$(ls "$out"/shot-{1440,390}-dark-{overview,ports,otaflash,inspector}.png | wc -l)
-[ "$n" -eq 8 ] && echo "8 screenshots captured, no console errors"
+n=$(ls "$out"/shot-{1440,390}-dark-{connect,overview,ports,otaflash,inspector}.png | wc -l)
+[ "$n" -eq 10 ] && echo "10 screenshots captured, no console errors"

@@ -5,7 +5,7 @@ Before building or changing UI, read this file. Run `node .unlazy/slop-check.mjs
 ## Direction
 
 - **Thesis:** a matte charcoal instrument panel modelled on the AOHi Future AI charger itself: black OLED dial, charcoal housing, safety-yellow port frame. References: Nixtio "Dashboard UI" on Dribbble (rounded charcoal panels, capsule meters, dot matrices), 21ar/open-ui, evilcharts.
-- **One bright element per view.** Overview: the yellow power arc on the black OLED inset. Ports: the yellow capsule meter on the lead port only (other ports use neutral grey steps). OTA: the 96-dot chunk map filling yellow during a flash. Inspector: the mono frame table, no accent.
+- **One bright element per view.** Connect (first load, until a charger or the simulator attaches): the white pill Connect charger button, no accent, nav hidden. Overview: the yellow power arc on the black OLED inset. Ports: the yellow capsule meter on the lead port only (other ports use neutral grey steps). OTA: the 96-dot chunk map filling yellow during a flash. Inspector: the mono frame table, no accent.
 - Chrome (nav, headers, controls) stays neutral grey. Yellow never decorates chrome.
 
 ## Color (`src/styles/app.css`)

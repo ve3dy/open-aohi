@@ -1,7 +1,7 @@
 {
   "name": "Open AOHI",
   "short_name": "Open AOHI",
-  "description": "Local Web Bluetooth workbench for AOHi 240W and 170W smart chargers.",
+  "description": "Local Web Bluetooth workbench for AOHi smart chargers.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

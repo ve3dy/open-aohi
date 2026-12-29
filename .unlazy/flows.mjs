@@ -15,6 +15,12 @@ const check = (name, ok, detail) => {
 const nav = (v) => page.locator('nav[aria-label="Primary navigation"] button', { hasText: v }).click();
 
 await page.goto('http://127.0.0.1:5199/', { waitUntil: 'networkidle' });
+
+// Connect page on first load, no simulated data until asked
+const connectHeading = await page.getByRole('heading', { name: 'Connect your charger' }).isVisible();
+const navHidden = (await page.locator('nav[aria-label="Primary navigation"]').count()) === 0;
+check('connect page', connectHeading && navHidden, `heading visible ${connectHeading}, nav hidden ${navHidden}`);
+await page.getByRole('button', { name: 'Start simulator' }).click();
 await page.waitForTimeout(1500);
 
 // Model switch
