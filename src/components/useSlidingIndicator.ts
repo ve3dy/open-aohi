@@ -26,7 +26,11 @@ export function useSlidingIndicator(
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container) {
+      prevKeyRef.current = activeKey;
+      setState((prev) => (prev.ready ? { x: 0, width: 0, ready: false, animate: false } : prev));
+      return;
+    }
 
     const measure = (shouldAnimate: boolean) => {
       const activeEl = container.querySelector<HTMLElement>(activeSelector);
@@ -35,7 +39,7 @@ export function useSlidingIndicator(
       const width = activeEl.offsetWidth;
       if (width <= 0) return;
       setState((prev) => {
-        if (prev.ready && prev.x === x && prev.width === width && prev.animate === shouldAnimate) {
+        if (prev.ready && prev.x === x && prev.width === width) {
           return prev;
         }
         return { x, width, ready: true, animate: shouldAnimate && prev.ready };
@@ -55,9 +59,11 @@ export function useSlidingIndicator(
     });
 
     let alive = true;
-    document.fonts?.ready.then(() => {
-      if (alive) measure(false);
-    });
+    if (document.fonts && document.fonts.status !== 'loaded') {
+      document.fonts.ready.then(() => {
+        if (alive) measure(false);
+      });
+    }
 
     return () => {
       alive = false;
