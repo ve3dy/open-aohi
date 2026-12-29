@@ -44,6 +44,7 @@ export function ConsoleCard({
 }: ConsoleCardProps) {
   const [filter, setFilter] = useState<'ALL' | 'TX' | 'RX'>('ALL');
   const [frozenLogs, setFrozenLogs] = useState<FrameLogEntry[] | null>(null);
+  const [pauseSwaps, setPauseSwaps] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resetInput, setResetInput] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
@@ -103,9 +104,16 @@ export function ConsoleCard({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setFrozenLogs((cur) => (cur ? null : logs))}
+              onClick={() => {
+                setPauseSwaps((n) => n + 1);
+                setFrozenLogs((cur) => (cur ? null : logs));
+              }}
             >
-              {frozenLogs ? <Play size={16} strokeWidth={1.6} /> : <Pause size={16} strokeWidth={1.6} />}
+              {frozenLogs ? (
+                <Play key={`play-${pauseSwaps}`} size={16} strokeWidth={1.6} className={pauseSwaps > 0 ? 'icon-swap' : undefined} />
+              ) : (
+                <Pause key={`pause-${pauseSwaps}`} size={16} strokeWidth={1.6} className={pauseSwaps > 0 ? 'icon-swap' : undefined} />
+              )}
               {frozenLogs ? 'Resume' : 'Pause'}
             </button>
             <button
@@ -121,7 +129,11 @@ export function ConsoleCard({
                 )
               }
             >
-              {copiedId === 'logs' ? <Check size={16} strokeWidth={1.6} /> : <Copy size={16} strokeWidth={1.6} />}
+              {copiedId === 'logs' ? (
+                <Check key="check" size={16} strokeWidth={1.6} className="icon-swap" />
+              ) : (
+                <Copy key="copy" size={16} strokeWidth={1.6} />
+              )}
               Copy
             </button>
             <button type="button" className="btn btn-sm" disabled={logs.length === 0} onClick={onClearLogs}>
@@ -211,9 +223,9 @@ export function ConsoleCard({
                     onClick={() => void copyText(item.id, item.uuid)}
                   >
                     {copiedId === item.id ? (
-                      <Check size={16} strokeWidth={1.6} />
+                      <Check key="check" size={16} strokeWidth={1.6} className="icon-swap" />
                     ) : (
-                      <Copy size={16} strokeWidth={1.6} />
+                      <Copy key="copy" size={16} strokeWidth={1.6} />
                     )}
                   </button>
                 </dd>

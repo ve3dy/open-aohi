@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { DynamicTelemetry } from '../protocol/codec';
 import {
   CHARGING_MODE_META,
@@ -8,6 +9,7 @@ import {
   type PortKey,
 } from '../protocol/constants';
 import { CapSlider } from './CapSlider';
+import { useSlidingIndicator } from './useSlidingIndicator';
 
 interface PortsStageProps {
   spec: ModelSpec;
@@ -29,6 +31,9 @@ export function PortsStage({
   onSetTargetW,
   onSetChargingMode,
 }: PortsStageProps) {
+  const segRef = useRef<HTMLDivElement | null>(null);
+  const segPill = useSlidingIndicator(segRef, telemetry.chargingMode, '[aria-checked="true"]');
+
   // The port drawing the most power is the one figure on this screen that gets the accent.
   const leadKey = spec.ports.reduce<PortKey | null>((lead, key) => {
     const p = telemetry.ports[key];
@@ -39,7 +44,20 @@ export function PortsStage({
   return (
     <div className="ports-view">
       <div className="ports-toolbar">
-        <div className="segmented" role="radiogroup" aria-label="Charging profile">
+        <div
+          ref={segRef}
+          className="segmented"
+          role="radiogroup"
+          aria-label="Charging profile"
+          data-pill-ready={segPill.ready ? 'true' : undefined}
+        >
+          {segPill.ready && (
+            <span
+              className={`sliding-indicator ${segPill.animate ? 'sliding-indicator-animated' : ''}`}
+              aria-hidden="true"
+              style={{ width: `${segPill.width}px`, transform: `translateX(${segPill.x}px)` }}
+            />
+          )}
           {MODES.map((mode) => (
             <button
               key={mode}

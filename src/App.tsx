@@ -51,6 +51,7 @@ import { PortsStage } from './components/PortsStage';
 import { OtaFlasherCard } from './components/OtaFlasherCard';
 import { ConsoleCard } from './components/ConsoleCard';
 import { ConnectStage } from './components/ConnectStage';
+import { useSlidingIndicator } from './components/useSlidingIndicator';
 
 type NavView = 'overview' | 'ports' | 'ota' | 'inspector';
 
@@ -92,7 +93,10 @@ export function App() {
   const [simModel, setSimModel] = useState<SupportedModelId>('AOC-C025');
   const [connecting, setConnecting] = useState(false);
   const [autoPoll, setAutoPoll] = useState(true);
+  const [pollSpin, setPollSpin] = useState(0);
+  const [themeSwaps, setThemeSwaps] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
 
   const [moduleInfo, setModuleInfo] = useState<ModuleInfo | null>(null);
   const [mcuInfo, setMcuInfo] = useState<McuInfo | null>(null);
@@ -120,6 +124,7 @@ export function App() {
   const spec = resolveModelSpec(moduleInfo?.model ?? (connMode === 'simulated' ? simModel : 'AOC-C025'));
   const connected = connMode !== 'disconnected';
   const installedVersions = getInstalledFirmwareVersions(moduleInfo, mcuInfo, otherInfo);
+  const navPill = useSlidingIndicator(navRef, connected ? view : 'disconnected', '[aria-current="page"]');
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -549,7 +554,19 @@ export function App() {
         </button>
 
         {connected && (
-          <nav className="top-nav" aria-label="Primary navigation">
+          <nav
+            ref={navRef}
+            className="top-nav"
+            aria-label="Primary navigation"
+            data-pill-ready={navPill.ready ? 'true' : undefined}
+          >
+            {navPill.ready && (
+              <span
+                className={`sliding-indicator ${navPill.animate ? 'sliding-indicator-animated' : ''}`}
+                aria-hidden="true"
+                style={{ width: `${navPill.width}px`, transform: `translateX(${navPill.x}px)` }}
+              />
+            )}
             {navItems.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -584,9 +601,16 @@ export function App() {
             className="icon-btn"
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onClick={() => {
+              setThemeSwaps((n) => n + 1);
+              setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+            }}
           >
-            {theme === 'dark' ? <Sun size={16} strokeWidth={1.6} /> : <Moon size={16} strokeWidth={1.6} />}
+            {theme === 'dark' ? (
+              <Sun key={`sun-${themeSwaps}`} size={16} strokeWidth={1.6} className={themeSwaps > 0 ? 'icon-swap' : undefined} />
+            ) : (
+              <Moon key={`moon-${themeSwaps}`} size={16} strokeWidth={1.6} className={themeSwaps > 0 ? 'icon-swap' : undefined} />
+            )}
           </button>
 
           {connMode === 'ble' && (
@@ -737,9 +761,17 @@ export function App() {
               aria-label="Poll telemetry now"
               title="Poll now"
               disabled={flashing}
-              onClick={() => void pollOnce()}
+              onClick={() => {
+                setPollSpin((n) => n + 1);
+                void pollOnce();
+              }}
             >
-              <RefreshCw size={16} strokeWidth={1.6} />
+              <RefreshCw
+                key={pollSpin}
+                size={16}
+                strokeWidth={1.6}
+                className={pollSpin > 0 ? 'spin-once' : undefined}
+              />
             </button>
 
             <button

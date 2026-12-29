@@ -109,6 +109,7 @@ export function OtaFlasherCard({
   const [fileBytes, setFileBytes] = useState<Uint8Array | null>(null);
   const [dragging, setDragging] = useState(false);
   const [confirmedRisk, setConfirmedRisk] = useState(false);
+  const [checkSpin, setCheckSpin] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [flashedGif, setFlashedGif] = useState<FlashedGif | null>(() =>
     isSimulated ? null : loadFlashedGif(spec.id),
@@ -242,9 +243,17 @@ export function OtaFlasherCard({
               type="button"
               className="btn btn-sm"
               disabled={!connected || flashing || checkingUpdates}
-              onClick={onCheckUpdates}
+              onClick={() => {
+                setCheckSpin((n) => n + 1);
+                onCheckUpdates();
+              }}
             >
-              <RefreshCw size={14} strokeWidth={1.6} />
+              <RefreshCw
+                key={checkSpin}
+                size={14}
+                strokeWidth={1.6}
+                className={checkSpin > 0 ? 'spin-once' : undefined}
+              />
               {checkingUpdates ? 'Checking…' : 'Check for updates'}
             </button>
           </div>
