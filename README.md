@@ -1,85 +1,134 @@
+<div align="center">
+
+<a href="https://github.com/ve3dy/open-aohi"><img src="public/icon.svg" alt="Open AOHI icon" width="64" /></a>
+
 # Open AOHI
 
-Local, account-free Web Bluetooth workbench for AOHi smart desktop chargers (`AOC-C025` 240W 3C1A, `AOC-C024` 170W 2C1A, and compatible BLE-control AOHi models).
+**Monitor, configure, and flash custom animations on AOHi smart chargers over Web Bluetooth.**
 
-Live app: [openaohi.pages.dev](https://openaohi.pages.dev)
+[![Open web app](https://img.shields.io/badge/Web%20app-openaohi.pages.dev-F5C400?style=flat-square&logo=cloudflarepages&logoColor=111214)](https://openaohi.pages.dev)
+[![Hardware verified](https://img.shields.io/badge/Hardware-AOC--C025%20240W-1C1E22?style=flat-square)](protocol_spec.md)
+[![Protocol](https://img.shields.io/badge/Protocol-55%20AA%20BLE%20GATT-1C1E22?style=flat-square)](protocol_spec.md)
+[![Local only](https://img.shields.io/badge/Runtime-Zero%20cloud%20%C2%B7%20Web%20Bluetooth-1C1E22?style=flat-square)](#get-started)
 
-![Open AOHI Overview](unslop/shot-1440-dark-overview.png)
+Local, account-free Web Bluetooth workbench for AOHi smart desktop chargers. Read live per-port wattage and temperature, switch charging profiles, cap individual USB-C and USB-A outputs, flash custom `190 x 190` `GIF89a` charging animations, and inspect raw `55 AA` GATT frames directly in your browser.
+
+</div>
+
+---
+
+## Screenshots
+
+| Power monitor | Port control |
+| :---: | :---: |
+| ![Power monitor showing live 240W telemetry](unslop/shot-1440-dark-overview.png) | ![Port control showing profiles and wattage caps](unslop/shot-1440-dark-ports.png) |
+
+| OTA Flash | Protocol inspector |
+| :---: | :---: |
+| ![OTA Flash view with chunk progress map](unslop/shot-1440-dark-otaflash.png) | ![Protocol inspector showing live 55 AA hex frames](unslop/shot-1440-dark-inspector.png) |
+
+---
+
+## Supported hardware
+
+Open AOHI adapts visible ports and power budgets automatically from device identity (`0x01`..`0x03`):
+
+| Device | Ports | Protocol | Status |
+| --- | --- | --- | --- |
+| **AOHi AOC-C025 (240W)** | USB-C1, C2, C3, A1 | `55 AA` BLE GATT | Telemetry (`0x01`..`0x04`) and UI Animation OTA (`0x07`..`0x09`) verified on real hardware (`BLE 0.1.4`, `MCU 0.1.1`) |
+| **AOHi AOC-C024 (170W)** | USB-C1, C2, A1 | `55 AA` BLE GATT | Shares the same `55 AA` protocol and `190 x 190` `GIF89a` animation canvas |
+| **Other BLE AOHi models** *(such as AOC-P017)* | Auto-detected | `55 AA` BLE GATT | Compatible when the charger exposes the `07af27a5` / `00001234` GATT service |
+
+> [!IMPORTANT]
+> **Anti-brick protections:** Image validation runs both in `OtaFlasherCard.tsx` and inside `AohiClient.flashOta()` before a single `0x07 UPGRADE_START` byte leaves the browser.
+> - **UI Animation (`0x03`)** only accepts valid `190 x 190` `GIF89a` files with a `0x3B` trailer byte and a `1.5 MiB` safety limit (the largest official AOHi animation is `1.12 MiB`). The charger only commits the animation after `0x09 UPGRADE_END` verifies the 4-byte Little-Endian checksum (`0x01`), so cancelling or disconnecting mid-transfer leaves the existing animation intact.
+> - **Firmware targets (`MCU`, `MODULE`, `PD_*`)** are experimental and untested on real hardware. Open AOHI hard-blocks GIF, PNG, JPEG, WebP, ZIP, PDF, HTML/JSON text, and out-of-range files (`< 256 B` or `> 2 MiB`) and requires explicit confirmation before flashing.
+
+---
+
+## Custom charging animations
+
+The repository includes a ready-to-flash `190 x 190` Phoenix charging animation verified on `AOC-C025` (`235,247 B` raw, `1,838` chunks, verified `0x09 = 0x01`):
+
+| Preview (`190 x 190`) | Asset details |
+| :---: | --- |
+| <img src="assets/animations/phoenix-charging-190x190.gif" alt="Phoenix 190x190 charging animation" width="190" /> | **File:** [phoenix-charging-190x190.gif](assets/animations/phoenix-charging-190x190.gif)<br>**Format:** `GIF89a`, `190 x 190`, 100 frames, 256-color global palette, `235 KiB`<br>**Generator:** [render_phoenix_animation.py](scripts/render_phoenix_animation.py)<br>**Wire checksum:** Appended automatically by Open AOHI as a 4-byte LE additive sum |
+
+---
 
 ## What it does
 
-Open AOHI talks directly to your charger over Web Bluetooth using the reverse-engineered `55 AA` GATT protocol documented in [protocol_spec.md](protocol_spec.md). Everything runs in your browser with no cloud login, no backend, and no telemetry.
+- **Power monitor:** Live total wattage arc, chassis temperature, active port count, per-port voltage/current/wattage bars, and a rolling load spectrum.
+- **Port control:** Switch between `Smart`, `Turbo`, and `Custom` charging profiles, toggle individual USB-C and USB-A outputs, adjust per-port wattage caps, and toggle screen always-on.
+- **OTA Flash:** Stream `190 x 190` `GIF89a` animations (`0x03`) or experimental firmware binaries (`0x01`, `0x02`, `0x6F`..`0x7C`) in 128-byte chunks with 16-byte zero padding, adaptive BLE pacing (`55 ms/chunk` on Linux BlueZ, `18 ms/chunk` on faster stacks), dynamic `0x09` timeouts, and automatic polling pause during transfers.
+- **Protocol inspector:** Inspect every `TX` and `RX` `55 AA` frame in real time with decoded TLV summaries, direction filters, pause/resume, and clipboard export.
+- **Built-in simulator:** Starts in simulated `AOC-C025` mode so you can explore every view, test controls, and run dry-run OTA transfers without connecting hardware.
 
-- **Power monitor (Overview):** Live total wattage, charger temperature, per-port power breakdown, and a rolling wattage sparkline.
-- **Port control (Ports):** Switch charging profiles (`Smart`, `Turbo`, `Custom`), toggle individual USB-C and USB-A outputs, set Custom-mode per-port wattage caps, and toggle screen always-on.
-- **OTA Flash (Firmware & UI):** Upload custom `190 x 190` `GIF89a` charging animations (`0x03`, automatic 4-byte Little-Endian additive checksum and 16-byte chunk alignment) directly to the charger over BLE, with built-in anti-brick file validation.
-- **Protocol inspector (Inspector):** Live hex dump of every `TX` and `RX` `55 AA` frame with decoded summaries, direction filters, pause/resume, and one-click copy.
-- **Built-in simulator:** Opens in simulated `AOC-C025` mode so you can explore every view, test controls, and run dry-run OTA transfers without hardware connected.
+---
 
-## Hardware verification status
+## Get started
 
-Tested on real **AOHi AOC-C025 (240W 3C1A, BLE FW `0.1.4`, MCU `0.1.1`)** hardware:
+### 1. Browser mode (Web Bluetooth)
 
-| Feature | Status | Notes |
-| --- | --- | --- |
-| Device info & telemetry (`0x01`..`0x04`, `0x06`) | Verified on hardware | Handles empty idle `0x04` replies without wiping live telemetry |
-| Controls (`0x05`: profiles, port switches, caps, screen) | Verified on protocol | Built from official app TLV captures |
-| UI Animation OTA (`0x07` / `0x08` / `0x09`, type `0x03`) | Verified on hardware | Flashed and verified [phoenix-charging-190x190.gif](assets/animations/phoenix-charging-190x190.gif) (`235,247 B`, `0x09 = 0x01`) |
-| MCU / BLE Module / PD Firmware OTA (`0x01`, `0x02`, `0x6F`..`0x7C`) | Experimental | Untested on hardware. Guarded with anti-brick validation and explicit risk confirmation |
+1. Close or force-stop the vendor AOHi phone app so the charger is free to accept a BLE connection.
+2. Open [openaohi.pages.dev](https://openaohi.pages.dev) in a Web Bluetooth browser.
+3. Select **Connect BLE** and pair with your `AOC-C025` or `AOC-C024`.
+4. To flash a custom animation, open **OTA Flash**, keep **UI Animation (.gif / .bin)** selected, drop `phoenix-charging-190x190.gif` (or your own `190 x 190` `GIF89a`), and select **Start flash**.
 
-## Anti-brick protections
+| Platform | Supported browsers |
+| --- | --- |
+| **macOS, Windows, ChromeOS** | Chrome, Chromium, Brave, Edge |
+| **Linux** | Chrome, Chromium, Brave, Edge (enable `chrome://flags/#enable-experimental-web-platform-features` if Web Bluetooth is hidden) |
+| **Android** | Chrome |
+| **iOS** | Bluefy |
 
-Open AOHI enforces validation both in the UI (`OtaFlasherCard.tsx`) and inside `AohiClient.flashOta()` before a single `0x07 UPGRADE_START` byte leaves the browser:
+Safari and Firefox do not implement Web Bluetooth. Simulator mode still works in all browsers.
 
-- **UI Animation (`0x03`)** only accepts valid `190 x 190` `GIF89a` files with a proper `0x3B` trailer byte and a `1.5 MiB` safety ceiling (largest official AOHi animation observed is `1.12 MiB`).
-- **Firmware targets (`MCU`, `MODULE`, `PD_*`)** hard-block GIF, PNG, JPEG, WebP, ZIP, PDF, HTML/JSON text, and out-of-range files so an animation or wrong file can never be flashed over executable firmware.
-- **Safe transfer behavior:** Background telemetry polling and control writes are paused during OTA, `0x08` streaming paces automatically for Linux BlueZ (`55 ms/chunk`) and faster stacks (`18 ms/chunk`), and the `0x09` verification timeout scales with chunk count so large transfers never abort mid-drain.
-- **Atomic GIF commit:** The charger only activates a UI animation after `0x09 UPGRADE_END` validates the 32-bit Little-Endian checksum (`0x01`). Cancelling or disconnecting mid-stream leaves the charger working on its existing animation.
+### 2. Run locally
 
-## Custom charging animation example
-
-The repo includes a ready-to-flash `190 x 190` charging animation verified on `AOC-C025`:
-
-- [assets/animations/phoenix-charging-190x190.gif](assets/animations/phoenix-charging-190x190.gif) (`235 KiB`, 100 frames, `190 x 190` `GIF89a`)
-- Generator script: [scripts/render_phoenix_animation.py](scripts/render_phoenix_animation.py)
-
-To flash it:
-
-1. Close or force-stop the official AOHi phone app so the charger is free to accept a BLE connection.
-2. Open [openaohi.pages.dev](https://openaohi.pages.dev) (or your local dev server) in Chromium, Brave, or Edge.
-3. Click **Connect BLE** and select your `AOC-C025` / `AOC-C024`.
-4. Open **OTA Flash**, keep **UI Animation (.gif / .bin)** selected, drop `phoenix-charging-190x190.gif`, and click **Start flash**.
-
-## Browser support
-
-Web Bluetooth requires a secure context (HTTPS or `http://127.0.0.1`):
-
-- **Desktop:** Chrome, Chromium, Brave, Edge on macOS, Windows, Linux, and ChromeOS. (On Linux, enable `chrome://flags/#enable-experimental-web-platform-features` if your browser hides Web Bluetooth.)
-- **Mobile:** Chrome on Android, or Bluefy on iOS.
-- Safari and Firefox do not implement Web Bluetooth (simulator mode still works in all browsers).
-
-## Local development
-
-Requires [Bun](https://bun.sh) (or Node 20+).
+Requires [Bun](https://bun.sh) (or Node 20+):
 
 ```bash
+git clone https://github.com/ve3dy/open-aohi.git
+cd open-aohi
+
 bun install
 bun run dev
 ```
 
-Verification commands:
+<details>
+<summary>Verification and build commands</summary>
 
 ```bash
-bun run test       # Vitest protocol, live hardware frame, and anti-brick tests
-bun run typecheck  # TypeScript check
+bun run test       # Vitest protocol, live AOC-C025 captures, and anti-brick tests
+bun run typecheck  # TypeScript strict check
 bun run build      # Production static bundle in dist/
-bun run lint:slop  # UI style and token checks
+bun run lint:slop  # UI design-token and style scan
 ```
 
-## Protocol documentation
+</details>
 
-See [protocol_spec.md](protocol_spec.md) for the full GATT UUIDs, `55 AA` framing, 26 dynamic telemetry TLV tags, mixed Big-Endian / Little-Endian OTA layout, and live `AOC-C025` capture notes.
+---
+
+## Protocol reference
+
+<details>
+<summary>GATT characteristics and opcode summary</summary>
+
+| Item | Value |
+| --- | --- |
+| Write characteristic | `07af27a5-9c22-11ea-9afe-02fcdc4e7412` (`WRITE_WITHOUT_RESPONSE`) |
+| Notify characteristic | `00001234-0000-1000-8000-00805f9b34fb` (`NOTIFY`) |
+| Framing | `55 AA <ver> <seq> <cmd> <status> <len_be16> <payload> <sum8>` |
+| Control & telemetry opcodes | `0x01` Module info, `0x02` MCU info, `0x03` PD versions, `0x04` Dynamic info (26 TLV tags), `0x05` Control write, `0x06` Dynamic notify, `0x0A` Factory reset |
+| OTA opcodes | `0x07` Upgrade start (`u8 type + u32_le size`), `0x08` Data (`u32_le offset + 128 B chunk padded to 16 B`, no RX ACK), `0x09` Verify (`0x01` = pass) |
+
+</details>
+
+Read the full reverse-engineered specification in [protocol_spec.md](protocol_spec.md).
+
+---
 
 ## Disclaimer
 
-Open AOHI is an independent open-source project and is not affiliated with AOHi. Flashing firmware (`MCU`, `MODULE`, `PD_*`) carries hardware risk and is performed at your own responsibility.
+Open AOHI is an independent open-source project and is not affiliated with or endorsed by AOHi. Flashing executable firmware targets (`MCU`, `MODULE`, `PD_*`) carries hardware risk and is performed at your own responsibility.
