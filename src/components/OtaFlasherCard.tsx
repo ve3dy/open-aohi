@@ -9,6 +9,7 @@ import {
   Film,
   FlaskConical,
   Play,
+  RefreshCw,
   Usb,
   XCircle,
   type LucideIcon,
@@ -23,6 +24,7 @@ import {
 import { inspectGifHeader, prepareOtaPayload, validateOtaImage } from '../protocol/codec';
 import { createSyntheticTestBin } from '../protocol/simulator';
 import type { OtaProgress } from '../protocol/transport';
+import type { FirmwareCheckResult, FirmwareComponentTarget } from '../protocol/updates';
 
 interface OtaFlasherCardProps {
   spec: ModelSpec;
@@ -30,6 +32,11 @@ interface OtaFlasherCardProps {
   isSimulated: boolean;
   progress: OtaProgress | null;
   flashing: boolean;
+  installedVersions: Partial<Record<FirmwareComponentTarget, string>>;
+  firmwareCheck: FirmwareCheckResult | null;
+  checkingUpdates: boolean;
+  updateCheckError: string | null;
+  onCheckUpdates: () => void;
   onFlash: (data: Uint8Array, target: UpgradeTargetId) => Promise<void>;
   onCancel: () => void;
 }
@@ -89,6 +96,11 @@ export function OtaFlasherCard({
   isSimulated,
   progress,
   flashing,
+  installedVersions,
+  firmwareCheck,
+  checkingUpdates,
+  updateCheckError,
+  onCheckUpdates,
   onFlash,
   onCancel,
 }: OtaFlasherCardProps) {
@@ -191,6 +203,14 @@ export function OtaFlasherCard({
           {targets.map((id) => {
             const Icon = TARGET_ICONS[id];
             const item = UPGRADE_TARGETS[id];
+            const installed = id !== 'GIF' ? installedVersions[id as FirmwareComponentTarget] : undefined;
+            const shortInstalled = installed?.split(' · ')[0];
+            const updateEntry = firmwareCheck?.entries.find((e) => e.target === id);
+            const codeText = updateEntry?.updateAvailable && updateEntry.latest
+              ? `${shortInstalled ?? updateEntry.installed} → ${updateEntry.latest}`
+              : shortInstalled
+                ? `${shortInstalled} · ${hex(item.upgradeType)}`
+                : hex(item.upgradeType);
             return (
               <button
                 key={id}
@@ -206,7 +226,7 @@ export function OtaFlasherCard({
               >
                 <Icon size={16} strokeWidth={1.6} />
                 <span className="target-name">{item.label}</span>
-                <span className="target-code">{hex(item.upgradeType)}</span>
+                <span className="target-code">{codeText}</span>
                 <span className="radio-mark" aria-hidden="true" />
               </button>
             );
@@ -214,6 +234,34 @@ export function OtaFlasherCard({
         </div>
 
         <p className="panel-note">{targetSpec.note}</p>
+
+        <div className="fw-check">
+          <div className="fw-check-head">
+            <span className="fw-check-title">Firmware updates</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!connected || flashing || checkingUpdates}
+              onClick={onCheckUpdates}
+            >
+              <RefreshCw size={14} strokeWidth={1.6} />
+              {checkingUpdates ? 'Checking…' : 'Check for updates'}
+            </button>
+          </div>
+          <p className="fw-check-status" role="status" aria-live="polite">
+            {updateCheckError
+              ? updateCheckError
+              : checkingUpdates
+                ? 'Checking installed firmware against the Open AOHI manifest…'
+                : firmwareCheck?.status === 'update-available'
+                  ? `Update listed: ${firmwareCheck.updates.map((u) => `${u.label} ${u.installed} to ${u.latest}`).join(', ')}.`
+                  : firmwareCheck?.status === 'up-to-date'
+                    ? `Installed versions match the Open AOHI manifest (updated ${firmwareCheck.manifestUpdatedAt}).`
+                    : firmwareCheck?.status === 'unlisted'
+                      ? `No reference versions are listed for ${firmwareCheck.modelId} yet.`
+                      : 'Checks installed BLE, MCU, and PD versions against the Open AOHI manifest.'}
+          </p>
+        </div>
       </section>
 
       <section className="panel" aria-label="Image upload">

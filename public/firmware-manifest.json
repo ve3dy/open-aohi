@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-29",
+  "models": {
+    "AOC-C025": {
+      "MODULE": {
+        "version": "0.1.4",
+        "notes": "Verified factory BLE module firmware on AOC-C025."
+      },
+      "MCU": {
+        "version": "0.1.1",
+        "notes": "Verified factory MCU firmware on AOC-C025."
+      },
+      "PD_C1": {
+        "version": "0.4.2"
+      },
+      "PD_C2": {
+        "version": "0.2.9"
+      },
+      "PD_C3": {
+        "version": "0.2.5"
+      },
+      "PD_A1": {
+        "version": "0.1.7"
+      }
+    },
+    "AOC-C024": {},
+    "AOC-P017": {}
+  }
+}

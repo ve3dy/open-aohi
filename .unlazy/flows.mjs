@@ -99,6 +99,16 @@ const previewTitle = (await page.locator('.dropzone-title').textContent()).trim(
 await page.screenshot({ path: `${out}/flow-ota-preview.png` });
 check('OTA animation preview', previewW === 190 && previewTitle.includes('phoenix'), `naturalWidth ${previewW}, title "${previewTitle}"`);
 
+// Firmware update manifest check
+await page.getByRole('button', { name: 'Check for updates' }).click();
+await page.waitForFunction(
+  () => document.querySelector('.fw-check-status')?.textContent?.includes('updated '),
+  null,
+  { timeout: 10000 },
+);
+const fwStatus = (await page.locator('.fw-check-status').textContent()).trim();
+check('OTA firmware update check', fwStatus.includes('match the Open AOHI manifest'), fwStatus);
+
 // Inspector tabs
 await nav('Inspector');
 await page.getByRole('button', { name: 'Pause' }).click();

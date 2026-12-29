@@ -38,6 +38,13 @@ import {
   validateOtaImage,
 } from './codec';
 import { AohiClient, formatBluetoothError } from './transport';
+import {
+  compareVersions,
+  evaluateFirmwareUpdates,
+  getInstalledFirmwareVersions,
+  parseVersionTuple,
+  type FirmwareManifest,
+} from './updates';
 import { SimulatedChargerTransport, createSyntheticTestBin } from './simulator';
 
 describe('AOHi 55 AA wire framing', () => {
@@ -427,6 +434,9 @@ describe('Web Bluetooth device filters and user-facing errors', () => {
     const wrongDevice = new Error('AOHi GATT characteristics not found (need 07af and 1234).');
     expect(formatBluetoothError(wrongDevice)).toContain('starting with AOC-');
 
+    const noServices = new DOMException('No Services found in device.', 'NotFoundError');
+    expect(formatBluetoothError(noServices)).toContain('starting with AOC-');
+
     const disconnected = new DOMException('GATT Server is disconnected.', 'NetworkError');
     expect(formatBluetoothError(disconnected)).toContain('Close the AOHi app on your phone');
 
@@ -435,5 +445,55 @@ describe('Web Bluetooth device filters and user-facing errors', () => {
 
     const antiBrick = new Error('Blocked to prevent bricking: file is a GIF image, not MCU Firmware.');
     expect(formatBluetoothError(antiBrick)).toBe(antiBrick.message);
+  });
+});
+
+describe('Firmware update manifest comparison', () => {
+  const sampleManifest: FirmwareManifest = {
+    schemaVersion: 1,
+    updatedAt: '2026-12-29',
+    models: {
+      'AOC-C025': {
+        MODULE: { version: '0.1.4' },
+        MCU: { version: '0.1.2', notes: 'Display stability fix' },
+        PD_C1: { version: '0.4.2' },
+      },
+      'AOC-C024': {},
+    },
+  };
+
+  it('parses dotted versions with or without prefixes and suffixes', () => {
+    expect(parseVersionTuple('0.1.4')).toEqual([0, 1, 4]);
+    expect(parseVersionTuple('v1.8.4-BLE')).toEqual([1, 8, 4]);
+    expect(parseVersionTuple('v2.4.18 · UI#1')).toEqual([2, 4, 18]);
+    expect(parseVersionTuple('PD3.1-v1.12')).toEqual([1, 12]);
+    expect(compareVersions('0.1.1', '0.1.2')).toBe(-1);
+    expect(compareVersions('0.1.4', '0.1.4')).toBe(0);
+    expect(compareVersions('0.2.0', '0.1.9')).toBe(1);
+  });
+
+  it('flags older firmware targets, reports up-to-date when equal, and marks unlisted models honestly', () => {
+    const installedOlder = getInstalledFirmwareVersions(
+      { manufacturer: 'INJOINIC', model: 'AOC-C025', version: '0.1.4', sn: 'SN1', mac: 'AA:BB' },
+      { vendor: 'MISSION', model: '00', version: '0.1.1' },
+      { c1PdVersion: '0.4.2', c2PdVersion: '0.2.9', c3PdVersion: '0.2.5', a1PdVersion: '0.1.7' },
+    );
+    const updateRes = evaluateFirmwareUpdates('AOC-C025', installedOlder, sampleManifest);
+    expect(updateRes.status).toBe('update-available');
+    expect(updateRes.updates).toHaveLength(1);
+    expect(updateRes.updates[0]?.target).toBe('MCU');
+    expect(updateRes.updates[0]?.latest).toBe('0.1.2');
+
+    const upToDateRes = evaluateFirmwareUpdates(
+      'AOC-C025',
+      { MODULE: '0.1.4', MCU: '0.1.2', PD_C1: '0.4.2' },
+      sampleManifest,
+    );
+    expect(upToDateRes.status).toBe('up-to-date');
+    expect(upToDateRes.updates).toHaveLength(0);
+
+    const unlistedRes = evaluateFirmwareUpdates('AOC-C024', { MODULE: '0.1.0' }, sampleManifest);
+    expect(unlistedRes.status).toBe('unlisted');
+    expect(unlistedRes.updates).toHaveLength(0);
   });
 });

@@ -7,8 +7,6 @@
 **Monitor, configure, and flash custom animations on AOHi smart chargers over Web Bluetooth.**
 
 [![Open web app](https://img.shields.io/badge/Web%20app-openaohi.pages.dev-F8C537?style=flat-square&logo=cloudflarepages&logoColor=0A0A0B)](https://openaohi.pages.dev)
-[![No account login](https://img.shields.io/badge/Account-No%20login-1C1E22?style=flat-square)](#get-started)
-[![Custom animations](https://img.shields.io/badge/OTA%20flash-190x190%20GIF-1C1E22?style=flat-square)](#custom-charging-animations)
 
 Runs locally in your browser with no account or vendor app. Read live per-port wattage and temperature, switch charging profiles, cap individual USB-C and USB-A outputs, flash `190 x 190` `GIF89a` charging animations, and inspect raw `55 AA` GATT frames.
 

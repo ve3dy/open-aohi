@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowUpCircle,
   BluetoothOff,
   LayoutGrid,
   LogOut,
@@ -38,6 +39,12 @@ import {
   type FrameLogEntry,
   type OtaProgress,
 } from './protocol/transport';
+import {
+  evaluateFirmwareUpdates,
+  fetchFirmwareManifest,
+  getInstalledFirmwareVersions,
+  type FirmwareCheckResult,
+} from './protocol/updates';
 import { SimulatedChargerTransport } from './protocol/simulator';
 import { OverviewStage, type TelemetrySample } from './components/OverviewStage';
 import { PortsStage } from './components/PortsStage';
@@ -101,12 +108,120 @@ export function App() {
   flashingRef.current = flashing;
   const pollInFlightRef = useRef(false);
 
+  const [appUpdateReady, setAppUpdateReady] = useState(false);
+  const [appUpdateDismissed, setAppUpdateDismissed] = useState(false);
+  const applyAppUpdateRef = useRef<(() => void) | null>(null);
+
+  const [firmwareCheck, setFirmwareCheck] = useState<FirmwareCheckResult | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateCheckError, setUpdateCheckError] = useState<string | null>(null);
+  const [firmwareNoticeDismissed, setFirmwareNoticeDismissed] = useState(false);
+
   const spec = resolveModelSpec(moduleInfo?.model ?? (connMode === 'simulated' ? simModel : 'AOC-C025'));
   const connected = connMode !== 'disconnected';
+  const installedVersions = getInstalledFirmwareVersions(moduleInfo, mcuInfo, otherInfo);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
+    let active = true;
+    let reloading = false;
+    let lastCheckedAt = Date.now();
+    let registration: ServiceWorkerRegistration | null = null;
+
+    const markReady = (worker: ServiceWorker) => {
+      if (!active) return;
+      applyAppUpdateRef.current = () => {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      };
+      setAppUpdateDismissed(false);
+      setAppUpdateReady(true);
+    };
+
+    const watchInstalling = (worker: ServiceWorker | null) => {
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          markReady(worker);
+        }
+      });
+    };
+
+    const onControllerChange = () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible' || !registration) return;
+      const now = Date.now();
+      if (now - lastCheckedAt < 30 * 60_000) return;
+      lastCheckedAt = now;
+      void registration.update().catch(() => undefined);
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => {
+        if (!active) return;
+        registration = reg;
+        if (reg.waiting) markReady(reg.waiting);
+        reg.addEventListener('updatefound', () => watchInstalling(reg.installing));
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  const runFirmwareCheck = useCallback(
+    async (
+      modelId: SupportedModelId,
+      mod: ModuleInfo | null,
+      mcu: McuInfo | null,
+      other: OtherInfo | null,
+      silent = false,
+    ) => {
+      const epoch = connectEpochRef.current;
+      setCheckingUpdates(true);
+      setUpdateCheckError(null);
+      try {
+        const manifest = await fetchFirmwareManifest();
+        if (connectEpochRef.current !== epoch) return;
+        const result = evaluateFirmwareUpdates(
+          modelId,
+          getInstalledFirmwareVersions(mod, mcu, other),
+          manifest,
+        );
+        setFirmwareCheck(result);
+        if (!silent) setFirmwareNoticeDismissed(false);
+      } catch (err) {
+        if (connectEpochRef.current !== epoch) return;
+        if (!silent) {
+          setUpdateCheckError(
+            err instanceof Error
+              ? err.message
+              : 'Could not check for firmware updates. Check your connection and try again.',
+          );
+        }
+      } finally {
+        if (connectEpochRef.current === epoch) {
+          setCheckingUpdates(false);
+        }
+      }
+    },
+    [],
+  );
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -165,6 +280,9 @@ export function App() {
       const epoch = ++connectEpochRef.current;
       setErrorMsg(null);
       setOtaProgress(null);
+      setFirmwareCheck(null);
+      setUpdateCheckError(null);
+      setFirmwareNoticeDismissed(false);
       setHistory([]);
       setLogs([]);
       setConnecting(true);
@@ -218,13 +336,14 @@ export function App() {
         telemetryRef.current = dyn;
         setTelemetry(dyn);
 
+        const activeSpec = resolveModelSpec(mod.model);
         const firstSample = extractSample(dyn, mod.model);
         if (mode === 'simulated') {
-          const activeSpec = resolveModelSpec(mod.model);
           setHistory(buildSimulatedBaseline(firstSample, activeSpec.maxTotalW));
         } else {
           setHistory([firstSample]);
         }
+        void runFirmwareCheck(activeSpec.id, mod, mcu, other, true);
       } catch (err) {
         await client.disconnect().catch(() => undefined);
         if (connectEpochRef.current === epoch) {
@@ -238,7 +357,7 @@ export function App() {
         }
       }
     },
-    [recordSample, stopPolling, teardownClient],
+    [recordSample, runFirmwareCheck, stopPolling, teardownClient],
   );
 
   const connectBle = async (showAllDevices = false) => {
@@ -484,6 +603,59 @@ export function App() {
       </header>
 
       <main className="main-stage">
+        {appUpdateReady && !appUpdateDismissed && (
+          <div className="notice notice-info" role="status">
+            <ArrowUpCircle size={16} strokeWidth={1.6} />
+            <span className="notice-text">A new version of Open AOHI is ready.</span>
+            <div className="notice-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => applyAppUpdateRef.current?.()}
+              >
+                Reload to update
+              </button>
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label="Dismiss update notice"
+                onClick={() => setAppUpdateDismissed(true)}
+              >
+                <X size={16} strokeWidth={1.6} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {connected && firmwareCheck?.status === 'update-available' && !firmwareNoticeDismissed && (
+          <div className="notice notice-info" role="status">
+            <ArrowUpCircle size={16} strokeWidth={1.6} />
+            <span className="notice-text">
+              Firmware update listed for {firmwareCheck.modelId}:{' '}
+              {firmwareCheck.updates.map((u) => `${u.label} ${u.installed} to ${u.latest}`).join(', ')}.
+            </span>
+            <div className="notice-actions">
+              {view !== 'ota' && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setView('ota')}
+                >
+                  Open OTA Flash
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label="Dismiss firmware notice"
+                onClick={() => setFirmwareNoticeDismissed(true)}
+              >
+                <X size={16} strokeWidth={1.6} />
+              </button>
+            </div>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="notice" role="alert">
             <AlertTriangle size={16} strokeWidth={1.6} />
@@ -602,6 +774,13 @@ export function App() {
               isSimulated={connMode === 'simulated'}
               progress={otaProgress}
               flashing={flashing}
+              installedVersions={installedVersions}
+              firmwareCheck={firmwareCheck}
+              checkingUpdates={checkingUpdates}
+              updateCheckError={updateCheckError}
+              onCheckUpdates={() =>
+                void runFirmwareCheck(spec.id, moduleInfo, mcuInfo, otherInfo, false)
+              }
               onFlash={handleFlashOta}
               onCancel={() => otaAbortRef.current?.abort()}
             />

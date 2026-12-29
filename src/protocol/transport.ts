@@ -87,6 +87,14 @@ export function formatBluetoothError(err: unknown): string | null {
   }
 
   if (
+    /no GATT server|AOHi GATT characteristics not found|No Services.*found|No Characteristics.*found/i.test(
+      raw,
+    )
+  ) {
+    return 'That device is not a supported AOHi charger. Pick a device starting with AOC- (for example, AOC-C025) and try again.';
+  }
+
+  if (
     name === 'NotFoundError' ||
     name === 'AbortError' ||
     /cancel(l)?ed|requestDevice\(\)\s*chooser|no device selected/i.test(raw)
@@ -100,10 +108,6 @@ export function formatBluetoothError(err: unknown): string | null {
     /permission|not allowed|denied/i.test(raw)
   ) {
     return 'Browser blocked Bluetooth access. Allow Bluetooth for this site in your browser settings and try again.';
-  }
-
-  if (/no GATT server|AOHi GATT characteristics not found/i.test(raw)) {
-    return 'That device is not a supported AOHi charger. Pick a device starting with AOC- (for example, AOC-C025) and try again.';
   }
 
   if (
