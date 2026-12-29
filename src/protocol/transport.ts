@@ -1,4 +1,6 @@
 import {
+  AOHI_ALT_SERVICE_UUID,
+  AOHI_BLE_FILTERS,
   AOHI_NOTIFY_CHAR_UUID,
   AOHI_SERVICE_UUID,
   AOHI_WRITE_CHAR_UUID,
@@ -76,8 +78,61 @@ export function isWebBluetoothAvailable(): boolean {
   return typeof navigator !== 'undefined' && 'bluetooth' in navigator && !!navigator.bluetooth;
 }
 
+export function formatBluetoothError(err: unknown): string | null {
+  const name = err instanceof Error ? err.name : '';
+  const raw = (err instanceof Error ? err.message : String(err ?? '')).trim();
+
+  if (/adapter not available|globally disabled|powered off|bluetooth.*unavailable/i.test(raw)) {
+    return 'Bluetooth is turned off or unavailable. Turn on Bluetooth on this device and try again.';
+  }
+
+  if (
+    name === 'NotFoundError' ||
+    name === 'AbortError' ||
+    /cancel(l)?ed|requestDevice\(\)\s*chooser|no device selected/i.test(raw)
+  ) {
+    return null;
+  }
+
+  if (
+    name === 'NotAllowedError' ||
+    name === 'SecurityError' ||
+    /permission|not allowed|denied/i.test(raw)
+  ) {
+    return 'Browser blocked Bluetooth access. Allow Bluetooth for this site in your browser settings and try again.';
+  }
+
+  if (/no GATT server|AOHi GATT characteristics not found/i.test(raw)) {
+    return 'That device is not a supported AOHi charger. Pick a device starting with AOC- (for example, AOC-C025) and try again.';
+  }
+
+  if (
+    name === 'NetworkError' ||
+    /GATT Server is disconnected|Connection attempt failed|GATT operation failed|GATT Error|not connected|Device disconnected/i.test(
+      raw,
+    )
+  ) {
+    return 'Could not reach the charger over Bluetooth. Close the AOHi app on your phone, wake the charger screen, and try again.';
+  }
+
+  if (/timed out after/i.test(raw)) {
+    return 'The charger did not respond in time. Wake its screen, check that it is nearby, and try again.';
+  }
+
+  if (/overheating/i.test(raw)) {
+    return 'Charger reported overheating. Unplug heavy loads, let it cool down, and try again.';
+  }
+
+  return raw || 'Unable to reach the charger. Check Bluetooth and try again.';
+}
+
+export interface WebBluetoothTransportOptions {
+  showAllDevices?: boolean;
+}
+
 export class WebBluetoothTransport implements ChargerTransport {
   readonly mode = 'ble' as const;
+  private readonly showAllDevices: boolean;
   private device: BluetoothDevice | null = null;
   private server: BluetoothRemoteGATTServer | null = null;
   private writeChar: BluetoothRemoteGATTCharacteristic | null = null;
@@ -86,6 +141,10 @@ export class WebBluetoothTransport implements ChargerTransport {
   private readonly frameListeners = new Set<(frame: ParsedFrame) => void>();
   private readonly disconnectListeners = new Set<() => void>();
   private writeChain: Promise<void> = Promise.resolve();
+
+  constructor(options: WebBluetoothTransportOptions = {}) {
+    this.showAllDevices = options.showAllDevices ?? false;
+  }
 
   get label(): string {
     return this.device?.name || 'AOHi BLE Charger';
@@ -114,14 +173,22 @@ export class WebBluetoothTransport implements ChargerTransport {
   async connect(): Promise<void> {
     if (!isWebBluetoothAvailable()) {
       throw new Error(
-        'Web Bluetooth is unavailable in this browser. Use Chromium (desktop/Android) or Bluefy on iOS.',
+        'This browser does not support Web Bluetooth. Open Open AOHI in Chrome or Edge on desktop or Android, or in Bluefy on iOS.',
       );
     }
 
-    const device = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: [AOHI_SERVICE_UUID],
-    });
+    const optionalServices = [AOHI_SERVICE_UUID, AOHI_ALT_SERVICE_UUID];
+    const requestOptions: RequestDeviceOptions = this.showAllDevices
+      ? {
+          acceptAllDevices: true,
+          optionalServices,
+        }
+      : {
+          filters: AOHI_BLE_FILTERS,
+          optionalServices,
+        };
+
+    const device = await navigator.bluetooth.requestDevice(requestOptions);
 
     this.device = device;
     device.addEventListener('gattserverdisconnected', this.handleGattDisconnected);

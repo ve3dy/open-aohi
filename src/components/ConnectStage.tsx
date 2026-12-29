@@ -6,12 +6,18 @@ import { isWebBluetoothAvailable } from '../protocol/transport';
 interface ConnectStageProps {
   connecting: boolean;
   onConnect: () => void;
+  onConnectAll: () => void;
   onStartSimulator: (model: SupportedModelId) => void;
 }
 
 const MODEL_IDS = Object.keys(MODEL_SPECS) as SupportedModelId[];
 
-export function ConnectStage({ connecting, onConnect, onStartSimulator }: ConnectStageProps) {
+export function ConnectStage({
+  connecting,
+  onConnect,
+  onConnectAll,
+  onStartSimulator,
+}: ConnectStageProps) {
   const [simModel, setSimModel] = useState<SupportedModelId>('AOC-C025');
   const bleAvailable = isWebBluetoothAvailable();
 
@@ -30,14 +36,17 @@ export function ConnectStage({ connecting, onConnect, onStartSimulator }: Connec
           <ol className="connect-steps">
             <li>Plug in the charger and wake its screen.</li>
             <li>Disconnect it from the AOHi app on your phone.</li>
-            <li>Select Connect charger, then pick your charger from the browser list.</li>
+            <li>
+              Select Connect charger, then pick your charger (for example, AOC-C025) from the
+              browser list.
+            </li>
           </ol>
 
           {!bleAvailable && (
             <p className="connect-warning">
               <AlertTriangle size={16} strokeWidth={1.6} aria-hidden="true" />
-              This browser has no Web Bluetooth. Open this page in Chrome or Edge on desktop or
-              Android, or in Bluefy on iOS.
+              This browser does not support Web Bluetooth. Open this page in Chrome or Edge on
+              desktop or Android, or in Bluefy on iOS.
             </p>
           )}
 
@@ -50,6 +59,14 @@ export function ConnectStage({ connecting, onConnect, onStartSimulator }: Connec
             >
               <Bluetooth size={18} strokeWidth={1.6} />
               {connecting ? 'Pairing…' : 'Connect charger'}
+            </button>
+            <button
+              type="button"
+              className="connect-fallback"
+              disabled={!bleAvailable || connecting}
+              onClick={onConnectAll}
+            >
+              Show all Bluetooth devices
             </button>
           </div>
         </div>

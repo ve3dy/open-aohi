@@ -1,6 +1,15 @@
 export const AOHI_SERVICE_UUID = '0000ffff-0000-1000-8000-00805f9b34fb';
+export const AOHI_ALT_SERVICE_UUID = '0000faf0-0000-1000-8000-00805f9b34fb';
 export const AOHI_WRITE_CHAR_UUID = '07af27a5-9c22-11ea-9afe-02fcdc4e7412';
 export const AOHI_NOTIFY_CHAR_UUID = '00001234-0000-1000-8000-00805f9b34fb';
+
+export const AOHI_BLE_FILTERS: BluetoothLEScanFilter[] = [
+  { services: [AOHI_SERVICE_UUID] },
+  { services: [AOHI_ALT_SERVICE_UUID] },
+  { namePrefix: 'AOC-' },
+  { namePrefix: 'AOHI' },
+  { namePrefix: 'AOHi' },
+];
 
 export const FRAME_MAGIC_0 = 0x55;
 export const FRAME_MAGIC_1 = 0xaa;

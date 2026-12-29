@@ -67,43 +67,42 @@ def charging_state(frame_idx: int, total_frames: int) -> dict[str, float]:
     bolt_x = 0.10
     origin_x = 1.00
 
-    # Leading tip of the charging line stays ahead of Phoenix's nose.
-    if t < 7.0:
-        # Fast ease-out shoot from right edge so spark visibly leads her nose from frame 93
-        u = t / 7.0
-        p = 1.0 - (1.0 - u) * (1.0 - u)
-        tip_x = lerp(origin_x, 0.34, p)
-        surge = 0.75 * math.sin(math.pi * u)
-        intensity = smoothstep(0.0, 1.2, t)
+    # Leading tip trails slightly behind Phoenix's nose so she visibly pulls the bar across.
+    if t < 8.0:
+        # Phoenix enters first (t=0..1), then the yellow rail follows under her front paws
+        p = smoothstep(0.8, 8.0, t)
+        tip_x = lerp(origin_x, 0.50, p)
+        surge = 0.70 * math.sin(math.pi * p)
+        intensity = smoothstep(0.5, 2.2, t)
         bolt_charge = 0.0
-    elif t < 28.0:
-        # Subtle slow creep while Phoenix rests and winds up
-        p = (t - 7.0) / 21.0
-        tip_x = lerp(0.34, 0.30, p)
-        surge = 0.15 * smoothstep(18.0, 28.0, t)
+    elif t < 29.0:
+        # Calm hold tucked under Phoenix while she rests on the right
+        p = (t - 8.0) / 21.0
+        tip_x = lerp(0.50, 0.48, p)
+        surge = 0.12 * smoothstep(20.0, 29.0, t)
         intensity = 1.0
         bolt_charge = 0.0
-    elif t < 36.0:
-        # Surges left ahead of Phoenix's first scoot
-        p = smoothstep(28.0, 36.0, t)
-        tip_x = lerp(0.30, 0.14, p)
+    elif t < 36.5:
+        # Glides left right behind Phoenix's first scoot to center (x0: 0.43 -> 0.21)
+        p = smoothstep(29.0, 36.5, t)
+        tip_x = lerp(0.48, 0.27, p)
         surge = 0.85 * math.sin(math.pi * p)
         intensity = 1.0
         bolt_charge = 0.0
-    elif t < 56.0:
-        # Creeps slightly closer to the left terminal while Phoenix rests
-        p = (t - 36.0) / 20.0
-        tip_x = lerp(0.14, 0.125, p)
-        surge = 0.18 * smoothstep(48.0, 56.0, t)
+    elif t < 57.0:
+        # Holds under Phoenix in center, leaving unlit track ahead to the bolt
+        p = (t - 36.5) / 20.5
+        tip_x = lerp(0.27, 0.255, p)
+        surge = 0.15 * smoothstep(49.0, 57.0, t)
         intensity = 1.0
-        bolt_charge = 0.15 * smoothstep(48.0, 56.0, t)
-    elif t < 63.0:
-        # Locks into the left bolt terminal as Phoenix scoots to left edge
-        p = smoothstep(56.0, 63.0, t)
-        tip_x = lerp(0.125, bolt_x, p)
+        bolt_charge = 0.0
+    elif t < 63.5:
+        # Connects into the left bolt right as Phoenix lands on the left edge
+        p = smoothstep(57.0, 63.5, t)
+        tip_x = lerp(0.255, bolt_x, p)
         surge = 0.90 * math.sin(math.pi * p)
         intensity = 1.0
-        bolt_charge = smoothstep(58.0, 63.0, t)
+        bolt_charge = smoothstep(60.5, 63.5, t)
     elif t < 88.0:
         # Full rail connected, flowing current into the glowing bolt
         tip_x = bolt_x

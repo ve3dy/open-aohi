@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AOHI_ALT_SERVICE_UUID,
+  AOHI_BLE_FILTERS,
+  AOHI_SERVICE_UUID,
   BleCommand,
   ChargingMode,
   DynamicTag,
@@ -34,7 +37,7 @@ import {
   u32LeToBytes,
   validateOtaImage,
 } from './codec';
-import { AohiClient } from './transport';
+import { AohiClient, formatBluetoothError } from './transport';
 import { SimulatedChargerTransport, createSyntheticTestBin } from './simulator';
 
 describe('AOHi 55 AA wire framing', () => {
@@ -397,5 +400,40 @@ describe('Anti-brick OTA validation and timeout scaling', () => {
     expect(computeOtaEndTimeoutMs(0)).toBe(OTA_END_TIMEOUT_MS);
     expect(computeOtaEndTimeoutMs(472)).toBeGreaterThanOrEqual(80_000);
     expect(computeOtaEndTimeoutMs(1838)).toBeGreaterThanOrEqual(190_000);
+  });
+});
+
+describe('Web Bluetooth device filters and user-facing errors', () => {
+  it('filters the browser chooser to AOHi services and model prefixes', () => {
+    expect(AOHI_BLE_FILTERS).toEqual([
+      { services: [AOHI_SERVICE_UUID] },
+      { services: [AOHI_ALT_SERVICE_UUID] },
+      { namePrefix: 'AOC-' },
+      { namePrefix: 'AOHI' },
+      { namePrefix: 'AOHi' },
+    ]);
+  });
+
+  it('suppresses chooser cancellation and translates raw BLE errors into actionable guidance', () => {
+    const cancel = new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError');
+    expect(formatBluetoothError(cancel)).toBeNull();
+
+    const adapterOff = new DOMException('Bluetooth adapter not available.', 'NotFoundError');
+    expect(formatBluetoothError(adapterOff)).toContain('Turn on Bluetooth');
+
+    const denied = new DOMException('Bluetooth permission denied', 'SecurityError');
+    expect(formatBluetoothError(denied)).toContain('Allow Bluetooth');
+
+    const wrongDevice = new Error('AOHi GATT characteristics not found (need 07af and 1234).');
+    expect(formatBluetoothError(wrongDevice)).toContain('starting with AOC-');
+
+    const disconnected = new DOMException('GATT Server is disconnected.', 'NetworkError');
+    expect(formatBluetoothError(disconnected)).toContain('Close the AOHi app on your phone');
+
+    const timeout = new Error('GET_DYNAMIC_INFO timed out after 5000 ms');
+    expect(formatBluetoothError(timeout)).toContain('did not respond in time');
+
+    const antiBrick = new Error('Blocked to prevent bricking: file is a GIF image, not MCU Firmware.');
+    expect(formatBluetoothError(antiBrick)).toBe(antiBrick.message);
   });
 });

@@ -34,6 +34,7 @@ import {
 import {
   AohiClient,
   WebBluetoothTransport,
+  formatBluetoothError,
   type FrameLogEntry,
   type OtaProgress,
 } from './protocol/transport';
@@ -152,7 +153,7 @@ export function App() {
       setTelemetry(next);
       recordSample(next, moduleInfo?.model);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     } finally {
       pollInFlightRef.current = false;
     }
@@ -190,7 +191,7 @@ export function App() {
         if (connectEpochRef.current !== epoch) return;
         stopPolling();
         setConnMode('disconnected');
-        setErrorMsg('Charger disconnected');
+        setErrorMsg('Charger disconnected. Select Connect charger to reconnect.');
       });
 
       try {
@@ -229,7 +230,7 @@ export function App() {
         if (connectEpochRef.current === epoch) {
           clientRef.current = null;
           setConnMode('disconnected');
-          setErrorMsg(err instanceof Error ? err.message : String(err));
+          setErrorMsg(formatBluetoothError(err));
         }
       } finally {
         if (connectEpochRef.current === epoch) {
@@ -240,8 +241,8 @@ export function App() {
     [recordSample, stopPolling, teardownClient],
   );
 
-  const connectBle = async () => {
-    await attachClient(new AohiClient(new WebBluetoothTransport()), 'ble');
+  const connectBle = async (showAllDevices = false) => {
+    await attachClient(new AohiClient(new WebBluetoothTransport({ showAllDevices })), 'ble');
   };
 
   const startSimulator = useCallback(
@@ -278,7 +279,7 @@ export function App() {
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     }
   };
 
@@ -294,7 +295,7 @@ export function App() {
         return next;
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     }
   };
 
@@ -309,7 +310,7 @@ export function App() {
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     }
   };
 
@@ -328,7 +329,7 @@ export function App() {
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     }
   };
 
@@ -354,7 +355,7 @@ export function App() {
       telemetryRef.current = dyn;
       setTelemetry(dyn);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatBluetoothError(err) ?? 'Transfer interrupted. Check the charger connection and try again.';
       if (!controller.signal.aborted) {
         setErrorMsg(msg);
         setOtaProgress((prev) => ({
@@ -385,7 +386,7 @@ export function App() {
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatBluetoothError(err));
     }
   };
 
@@ -501,7 +502,8 @@ export function App() {
         {!connected ? (
           <ConnectStage
             connecting={connecting}
-            onConnect={() => void connectBle()}
+            onConnect={() => void connectBle(false)}
+            onConnectAll={() => void connectBle(true)}
             onStartSimulator={(model) => void startSimulator(model)}
           />
         ) : (

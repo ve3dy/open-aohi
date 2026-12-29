@@ -1590,6 +1590,10 @@ button.control:disabled {
 
 .connect-actions {
   margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .btn-lg {
@@ -1597,6 +1601,27 @@ button.control:disabled {
   padding: 0 24px;
   border-radius: 999px;
   font-size: 15px;
+}
+
+.connect-fallback {
+  height: 48px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 160ms var(--ease), background-color 160ms var(--ease);
+}
+
+.connect-fallback:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-raised);
+}
+
+.connect-fallback:disabled {
+  opacity: 0.4;
 }
 
 .connect-sim {
@@ -1694,7 +1719,8 @@ button.control:disabled {
   }
 
   .connect-actions,
-  .connect-actions .btn-lg {
+  .connect-actions .btn-lg,
+  .connect-fallback {
     width: 100%;
   }
 }

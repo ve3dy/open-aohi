@@ -47,11 +47,11 @@ Open AOHI adapts visible ports and power budgets automatically from device ident
 
 ## Custom charging animations
 
-The repository includes a ready-to-flash `190 x 190` Phoenix charging animation verified on `AOC-C025` (`235,247 B` raw, `1,838` chunks, verified `0x09 = 0x01`):
+The repository includes a ready-to-flash `190 x 190` Phoenix charging animation (`224,469 B` raw, `1,754` chunks, same `GIF89a` format verified on `AOC-C025`):
 
 | Preview (`190 x 190`) | Asset details |
 | :---: | --- |
-| <img src="assets/animations/phoenix-charging-190x190.gif" alt="Phoenix 190x190 charging animation" width="190" /> | **File:** [phoenix-charging-190x190.gif](assets/animations/phoenix-charging-190x190.gif)<br>**Format:** `GIF89a`, `190 x 190`, 100 frames, 256-color global palette, `235 KiB`<br>**Generator:** [render_phoenix_animation.py](scripts/render_phoenix_animation.py)<br>**Wire checksum:** Appended automatically by Open AOHI as a 4-byte LE additive sum |
+| <img src="assets/animations/phoenix-charging-190x190.gif" alt="Phoenix 190x190 charging animation" width="190" /> | **File:** [phoenix-charging-190x190.gif](assets/animations/phoenix-charging-190x190.gif)<br>**Format:** `GIF89a`, `190 x 190`, 100 frames, 256-color global palette, `219 KiB`<br>**Generator:** [render_phoenix_animation.py](scripts/render_phoenix_animation.py)<br>**Wire checksum:** Appended automatically by Open AOHI as a 4-byte LE additive sum |
 
 ---
 
