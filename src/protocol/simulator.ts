@@ -278,7 +278,7 @@ export class SimulatedChargerTransport implements ChargerTransport {
           this.ota.buffer.set(alignedData.slice(0, copyLen), offset);
           this.ota.receivedBytes = Math.max(this.ota.receivedBytes, offset + copyLen);
         }
-        this.emitRaw(buildFrame(req.cmd, req.seq, new Uint8Array(0), 0x00));
+        // Real AOC-C025 hardware sends no RX notification for valid 0x08 data chunks.
         break;
       }
       case BleCommand.UPGRADE_END: {
@@ -325,13 +325,14 @@ export class SimulatedChargerTransport implements ChargerTransport {
 }
 
 export function createSyntheticTestBin(sizeBytes = 2048): Uint8Array {
-  const bytes = new Uint8Array(sizeBytes);
-  bytes[0] = 0x41;
-  bytes[1] = 0x4f;
-  bytes[2] = 0x48;
-  bytes[3] = 0x49;
-  for (let i = 4; i < sizeBytes; i += 1) {
+  const len = Math.max(32, sizeBytes);
+  const bytes = new Uint8Array(len);
+  // Valid 190x190 GIF89a header + 0x3B trailer so synthetic simulator assets pass GIF validation
+  const header = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0xbe, 0x00, 0xbe, 0x00, 0xf7, 0x00, 0x00];
+  bytes.set(header, 0);
+  for (let i = header.length; i < len - 1; i += 1) {
     bytes[i] = (i * 37 + 0x5a) & 0xff;
   }
+  bytes[len - 1] = 0x3b;
   return bytes;
 }

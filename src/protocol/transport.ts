@@ -6,11 +6,14 @@ import {
   COMMAND_DEFAULT_TIMEOUT_MS,
   COMMAND_NAMES,
   OTA_CHUNK_SIZE,
+  OTA_END_SETTLE_MS,
   OTA_END_TIMEOUT_MS,
   OTA_MAX_RETRIES,
   OTA_RETRY_DELAY_MS,
   OTA_START_TIMEOUT_MS,
+  computeOtaEndTimeoutMs,
   formatErrorStatus,
+  resolveBleChunkPaceMs,
   type UpgradeTargetId,
 } from './constants';
 import {
@@ -27,6 +30,7 @@ import {
   encodeControlTlvs,
   parseFrame,
   prepareOtaPayload,
+  validateOtaImage,
   type ControlPatch,
   type DynamicTelemetry,
   type McuInfo,
@@ -221,6 +225,8 @@ let globalLogSeq = 0;
 export class AohiClient {
   private readonly transport: ChargerTransport;
   private seq = 0;
+  private isConnected = false;
+  private otaStreamError: Error | null = null;
   private readonly pending: PendingRequest[] = [];
   private readonly unsubFrame: () => void;
   private readonly unsubDisconnect: () => void;
@@ -232,6 +238,8 @@ export class AohiClient {
     this.transport = transport;
     this.unsubFrame = transport.onFrame((frame) => this.handleIncoming(frame));
     this.unsubDisconnect = transport.onDisconnect(() => {
+      this.isConnected = false;
+      this.otaStreamError = new Error('Charger disconnected during transfer');
       this.rejectAllPending(new Error('Charger disconnected'));
       for (const cb of this.disconnectListeners) cb();
     });
@@ -262,9 +270,11 @@ export class AohiClient {
 
   async connect(): Promise<void> {
     await this.transport.connect();
+    this.isConnected = true;
   }
 
   async disconnect(): Promise<void> {
+    this.isConnected = false;
     this.rejectAllPending(new Error('Disconnected by user'));
     this.unsubFrame();
     this.unsubDisconnect();
@@ -292,6 +302,13 @@ export class AohiClient {
 
     if (frame.cmd === BleCommand.DYNAMIC_CHANGE_NOTIFY) {
       for (const cb of this.notifyListeners) cb(frame.payload);
+      return;
+    }
+
+    if (frame.cmd === BleCommand.UPGRADE_DATA && frame.status !== 0x00) {
+      this.otaStreamError = new Error(
+        `UPGRADE_DATA failed: ${formatErrorStatus(frame.status)}`,
+      );
       return;
     }
 
@@ -361,6 +378,17 @@ export class AohiClient {
     return promise;
   }
 
+  private async sendFrameNoReply(
+    cmd: number,
+    payload: Uint8Array = new Uint8Array(0),
+  ): Promise<void> {
+    const seq = this.seq & 0xff;
+    this.seq = (this.seq + 1) & 0xff;
+    const raw = buildFrame(cmd, seq, payload);
+    this.emitLog(parseFrame(raw), 'TX');
+    await this.transport.sendRaw(raw);
+  }
+
   async getModuleInfo(): Promise<ModuleInfo> {
     const res = await this.sendCommand(BleCommand.GET_MODULE_INFO);
     return decodeModuleInfo(res.payload);
@@ -397,8 +425,14 @@ export class AohiClient {
     onProgress: (progress: OtaProgress) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    const validation = validateOtaImage(raw, target);
+    if (!validation.ok) {
+      throw new Error(validation.error ?? 'Invalid OTA image');
+    }
     const plan = prepareOtaPayload(raw, target);
+    const paceMs = resolveBleChunkPaceMs();
     let retries = 0;
+    this.otaStreamError = null;
 
     onProgress({
       phase: 'starting',
@@ -407,7 +441,7 @@ export class AohiClient {
       chunkIndex: 0,
       chunkCount: plan.chunkCount,
       retries: 0,
-      message: `Sending 0x07 UPGRADE_START (${plan.sendData.length} B, type 0x${plan.upgradeType.toString(16).padStart(2, '0')})`,
+      message: `Erasing flash via 0x07 UPGRADE_START (${plan.sendData.length} B, type 0x${plan.upgradeType.toString(16).padStart(2, '0')})…`,
     });
 
     const startPayload = buildUpgradeStartPayload(plan.upgradeType, plan.sendData.length);
@@ -427,6 +461,9 @@ export class AohiClient {
         });
         throw new Error('OTA transfer cancelled');
       }
+      if (this.otaStreamError) {
+        throw this.otaStreamError;
+      }
 
       const slice = plan.sendData.slice(offset, Math.min(offset + OTA_CHUNK_SIZE, plan.sendData.length));
       const chunkPayload = buildUpgradeDataPayload(offset, slice);
@@ -434,9 +471,12 @@ export class AohiClient {
       let attempt = 0;
       while (true) {
         try {
-          await this.sendCommand(BleCommand.UPGRADE_DATA, chunkPayload, COMMAND_DEFAULT_TIMEOUT_MS);
+          await this.sendFrameNoReply(BleCommand.UPGRADE_DATA, chunkPayload);
           break;
         } catch (err) {
+          if (!this.isConnected || signal?.aborted) {
+            throw err;
+          }
           attempt += 1;
           retries += 1;
           if (attempt > OTA_MAX_RETRIES) {
@@ -468,6 +508,30 @@ export class AohiClient {
         retries,
         message: `Streaming chunk ${chunkIndex}/${plan.chunkCount} (${sentBytes}/${plan.sendData.length} B)`,
       });
+
+      if (this.transport.mode === 'ble' && sentBytes < plan.sendData.length) {
+        const pace = Promise.withResolvers<void>();
+        globalThis.setTimeout(pace.resolve, paceMs);
+        await pace.promise;
+      }
+    }
+    if (signal?.aborted) {
+      throw new Error('OTA transfer cancelled');
+    }
+    if (this.otaStreamError) {
+      throw this.otaStreamError;
+    }
+
+    if (this.transport.mode === 'ble') {
+      const settle = Promise.withResolvers<void>();
+      globalThis.setTimeout(settle.resolve, OTA_END_SETTLE_MS);
+      await settle.promise;
+      if (signal?.aborted) {
+        throw new Error('OTA transfer cancelled');
+      }
+      if (this.otaStreamError) {
+        throw this.otaStreamError;
+      }
     }
 
     onProgress({
@@ -480,10 +544,14 @@ export class AohiClient {
       message: 'Awaiting 0x09 UPGRADE_END verification…',
     });
 
+    const endTimeoutMs =
+      this.transport.mode === 'ble'
+        ? computeOtaEndTimeoutMs(plan.chunkCount)
+        : OTA_END_TIMEOUT_MS;
     const endRes = await this.sendCommand(
       BleCommand.UPGRADE_END,
       new Uint8Array(0),
-      OTA_END_TIMEOUT_MS,
+      endTimeoutMs,
     );
     const verified = endRes.payload.length > 0 && endRes.payload[0] === 0x01;
     if (!verified) {

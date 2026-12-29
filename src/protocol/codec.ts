@@ -9,6 +9,9 @@ import {
   FRAME_VERSION_BLE_CONTROL,
   OTA_ALIGN_BYTES,
   OTA_CHUNK_SIZE,
+  OTA_FIRMWARE_MAX_BYTES,
+  OTA_FIRMWARE_MIN_BYTES,
+  OTA_GIF_MAX_BYTES,
   PORT_TAGS,
   UPGRADE_TARGETS,
   formatErrorStatus,
@@ -530,6 +533,166 @@ export function encodeControlTlvs(patch: ControlPatch): Uint8Array {
     }
   }
   return encodeTlv(entries);
+}
+
+export interface GifHeaderInfo {
+  version: 'GIF89a' | 'GIF87a';
+  width: number;
+  height: number;
+  hasGlobalColorTable: boolean;
+  globalColorCount: number;
+  matchesChargerCanvas: boolean;
+}
+
+export function inspectGifHeader(raw: Uint8Array): GifHeaderInfo | null {
+  if (raw.length < 13) return null;
+  const sig = String.fromCharCode(raw[0], raw[1], raw[2], raw[3], raw[4], raw[5]);
+  if (sig !== 'GIF89a' && sig !== 'GIF87a') return null;
+  const width = raw[6] | (raw[7] << 8);
+  const height = raw[8] | (raw[9] << 8);
+  const packed = raw[10];
+  const hasGlobalColorTable = (packed & 0x80) !== 0;
+  const globalColorCount = hasGlobalColorTable ? 1 << ((packed & 0x07) + 1) : 0;
+  return {
+    version: sig,
+    width,
+    height,
+    hasGlobalColorTable,
+    globalColorCount,
+    matchesChargerCanvas: sig === 'GIF89a' && width === 190 && height === 190,
+  };
+}
+
+export interface OtaValidationResult {
+  ok: boolean;
+  error: string | null;
+}
+
+function detectNonFirmwareKind(raw: Uint8Array): string | null {
+  if (inspectGifHeader(raw)) return 'a GIF image';
+  if (
+    raw.length >= 8 &&
+    raw[0] === 0x89 &&
+    raw[1] === 0x50 &&
+    raw[2] === 0x4e &&
+    raw[3] === 0x47 &&
+    raw[4] === 0x0d &&
+    raw[5] === 0x0a &&
+    raw[6] === 0x1a &&
+    raw[7] === 0x0a
+  ) {
+    return 'a PNG image';
+  }
+  if (raw.length >= 3 && raw[0] === 0xff && raw[1] === 0xd8 && raw[2] === 0xff) {
+    return 'a JPEG image';
+  }
+  if (
+    raw.length >= 12 &&
+    raw[0] === 0x52 &&
+    raw[1] === 0x49 &&
+    raw[2] === 0x46 &&
+    raw[3] === 0x46 &&
+    raw[8] === 0x57 &&
+    raw[9] === 0x45 &&
+    raw[10] === 0x42 &&
+    raw[11] === 0x50
+  ) {
+    return 'a WebP image';
+  }
+  if (raw.length >= 4 && raw[0] === 0x50 && raw[1] === 0x4b && raw[2] === 0x03 && raw[3] === 0x04) {
+    return 'a ZIP archive';
+  }
+  if (
+    raw.length >= 5 &&
+    raw[0] === 0x25 &&
+    raw[1] === 0x50 &&
+    raw[2] === 0x44 &&
+    raw[3] === 0x46 &&
+    raw[4] === 0x2d
+  ) {
+    return 'a PDF document';
+  }
+  const probeLen = Math.min(raw.length, 64);
+  if (probeLen >= 8) {
+    let allText = true;
+    for (let i = 0; i < probeLen; i += 1) {
+      const b = raw[i];
+      const okText = b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b <= 0x7e);
+      if (!okText) {
+        allText = false;
+        break;
+      }
+    }
+    if (allText) {
+      const head = new TextDecoder('ascii').decode(raw.subarray(0, probeLen)).trimStart();
+      if (/^(<!DOCTYPE|<html|<svg|<\?xml|\{)/i.test(head)) {
+        return 'markup or JSON text';
+      }
+    }
+  }
+  return null;
+}
+
+export function validateOtaImage(raw: Uint8Array, target: UpgradeTargetId): OtaValidationResult {
+  if (raw.length === 0) {
+    return { ok: false, error: 'File is empty.' };
+  }
+
+  if (target === 'GIF') {
+    if (raw.length > OTA_GIF_MAX_BYTES) {
+      return {
+        ok: false,
+        error: `Image is ${raw.length.toLocaleString('en-US')} B, above the ${(OTA_GIF_MAX_BYTES / 1024).toFixed(0)} KiB safety limit.`,
+      };
+    }
+    const gif = inspectGifHeader(raw);
+    if (!gif) {
+      return {
+        ok: false,
+        error: 'Blocked: file does not have a valid GIF89a header.',
+      };
+    }
+    if (gif.version !== 'GIF89a') {
+      return {
+        ok: false,
+        error: `Blocked: found ${gif.version}, but the charger expects GIF89a.`,
+      };
+    }
+    if (!gif.matchesChargerCanvas) {
+      return {
+        ok: false,
+        error: `Blocked: GIF dimensions are ${gif.width} × ${gif.height}, expected 190 × 190.`,
+      };
+    }
+    if (raw[raw.length - 1] !== 0x3b) {
+      return {
+        ok: false,
+        error: 'Blocked: GIF is truncated or missing the 0x3B trailer byte.',
+      };
+    }
+    return { ok: true, error: null };
+  }
+
+  const badKind = detectNonFirmwareKind(raw);
+  if (badKind) {
+    return {
+      ok: false,
+      error: `Blocked to prevent bricking: file is ${badKind}, not ${UPGRADE_TARGETS[target].label}.`,
+    };
+  }
+  if (raw.length < OTA_FIRMWARE_MIN_BYTES) {
+    return {
+      ok: false,
+      error: `Blocked: firmware image is too small (${raw.length} B, minimum ${OTA_FIRMWARE_MIN_BYTES} B).`,
+    };
+  }
+  if (raw.length > OTA_FIRMWARE_MAX_BYTES) {
+    return {
+      ok: false,
+      error: `Blocked: firmware image exceeds the ${(OTA_FIRMWARE_MAX_BYTES / (1024 * 1024)).toFixed(0)} MiB safety limit.`,
+    };
+  }
+  return { ok: true, error: null };
 }
 
 export function computeGifChecksum(raw: Uint8Array): number {

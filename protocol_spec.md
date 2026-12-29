@@ -121,7 +121,7 @@ For `mcu`, `module`, and `pd`, `send_data = raw_bin` (no appended checksum).
 
 1. **Begin (`0x07`)**:
    - Payload (5 B): `bytes([upgrade_type]) + len(send_data).to_bytes(4, "little")`.
-   - Wait for `BleUpgradeStartAckEvent` (`cmd = 0x07`, `status = 0x00`), timeout **15 s**.
+   - Wait for `BleUpgradeStartAckEvent` (`cmd = 0x07`, `status = 0x00`). Live `AOC-C025` trace took **4.15 s** to erase flash for a 60 KiB GIF, so larger animations need a generous timeout (**45 s**).
 2. **Stream Chunks (`0x08`)**:
    - Iterate `offset = 0, 128, 256, ...` (`0x80`-byte raw chunks).
    - Build packet (`_buildPacket`):
@@ -130,11 +130,11 @@ For `mcu`, `module`, and `pd`, `send_data = raw_bin` (no appended checksum).
      payload = offset.to_bytes(4, "little") + chunk + (b"\x00" * pad)
      ```
    - Full chunks produce a 132-byte payload and a 141-byte BLE frame (requires ATT MTU >= 144).
-   - `_sendChunk` writes via `BaseIotSession.sendCommand` (retried up to 3 times on write failure with a **500 ms** delay between retries).
+   - Write characteristic `07af27a5-9c22-11ea-9afe-02fcdc4e7412` only advertises `WRITE_WITHOUT_RESPONSE` (`prop = 0x04`). Live `AOC-C025` trace confirmed **0 RX notifications** are sent for `0x08` chunks: the sender streams chunks with GATT write flow control (~`17.7 ms/chunk` average on Android for 472 chunks, ~`55 ms/chunk` on Linux BlueZ default connection intervals, retried up to 3 times on GATT write error with a 500 ms delay).
 3. **End (`0x09`)**:
    - Payload: empty (`[]`).
-   - Wait up to **30 s** for `BleUpgradeEndEvent` (`cmd = 0x09`, `status = 0x00`) with `payload[0] == 0x01`.
-   - App then calls `loadDevConfig()` to refresh device state.
+   - Wait at least **45 s** (scaled with chunk count on slow BLE stacks like Linux BlueZ) for `BleUpgradeEndEvent` (`cmd = 0x09`, `status = 0x00`) with `payload[0] == 0x01`. Verified on real `AOC-C025` hardware with both official `rocket.bin` (`60,366 B`) and custom `phoenix-charging-190x190.gif` (`235,247 B`, `1,838` chunks, `0x09 = 0x01` in `6.10 s` after `55 ms/chunk` streaming).
+   - The charger stays connected after `0x09` and answers `0x01` / `0x02` / `0x03` / `0x04` immediately (`loadDevConfig()`).
 
 ## 7. WebView Community Asset Flow & `.bin` Format Findings
 
@@ -149,4 +149,10 @@ For `mcu`, `module`, and `pd`, `send_data = raw_bin` (no appended checksum).
 3. **Hardware & `.bin` internals**:
    - **`AOC-C024` (170W BLE)** teardown (`chongdiantou.com`): Cmsemicon `BAT32G139` (ARM Cortex-M0+, QFN48) display/control MCU + Zbit `ZB25Q256AWJG` (32 MB SPI-NOR flash) + shielded BLE module + 3x IP6550/IP2766 buck/PD channels.
    - **`AOC-C022` (280W Wi-Fi/BLE)** (`atc1441/AOHi_280W_Charger_Hacking`): HC32F460 (Cortex-M4F) + BK7231N + 32 MB SPI-NOR + 200x480 SPI LCD. Sprites in external flash use **RLE-compressed big-endian RGB565** (opcode byte: bit 7 set = repeat next 2-byte RGB565 color `op & 0x7F` times, bit 7 clear = `op` literal 2-byte RGB565 pixels).
-   - **`AOC-C025` (240W BLE) `.bin` payload internals**: Unobserved directly because `/iot1/article/list` requires an authenticated AOHi account (`code: -1, "login needed"`) and the APK treats the `.bin` file as an opaque byte blob. Obtaining one `.bin` from an authenticated session or dumping the charger's 32 MB SPI-NOR flash is required to confirm exact screen resolution and header layout for `AOC-C025`.
+   - **`AOC-C025` (240W BLE) & `AOC-C024` (170W BLE) `.bin` payload internals (confirmed)**: Directly verified against 4 official `.bin` animation files from `/iot1/article/list?type=2` (`ring`, `flow`, `rocket`, `planet`, shared identically between `AOC-C025` and `AOC-C024`). Every official `.bin` is a **plain, unmodified `190 × 190` `GIF89a` file** (byte-for-byte identical to the companion preview `.gif`), with no proprietary header or trailer inside the file. Observed invariants across all 4 official samples:
+     - Canvas: `190 × 190` pixels
+     - Color table: 256-entry Global Color Table (`packed = 0xF7`), 0 Local Color Tables (`lct = 0`)
+     - Interlacing: off (`0`), Disposal method: `1` (keep previous), LZW minimum code size: `8`, `NETSCAPE2.0` loop extension
+     - Observed sizes: `59 KiB` (7 frames) up to `1,096.5 KiB` (48 frames), with frame delays from `30 ms` to `100 ms`
+     - Checksum: 4-byte LE additive byte sum is appended only on the wire by the sender before `0x07` (`upgradeType = 0x03`) / `0x08` / `0x09`.
+   - **Live `AOC-C025` hardware identity** (observed from `0x01`/`0x02`/`0x03`): Module `INJOINIC` `AOC-C025` `v0.1.4`, MCU `MISSION` `00` `v0.1.1`, PD versions `C1 0.4.2`, `C2 0.2.9`, `C3 0.2.5`, `A1 0.1.7`.

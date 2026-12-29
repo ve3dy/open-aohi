@@ -14,11 +14,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
+  OTA_START_TIMEOUT_MS,
   UPGRADE_TARGETS,
+  computeOtaEndTimeoutMs,
   type ModelSpec,
   type UpgradeTargetId,
 } from '../protocol/constants';
-import { prepareOtaPayload } from '../protocol/codec';
+import { inspectGifHeader, prepareOtaPayload, validateOtaImage } from '../protocol/codec';
 import { createSyntheticTestBin } from '../protocol/simulator';
 import type { OtaProgress } from '../protocol/transport';
 
@@ -81,6 +83,16 @@ export function OtaFlasherCard({
     () => (fileBytes ? prepareOtaPayload(fileBytes, target) : null),
     [fileBytes, target],
   );
+  const gifInfo = useMemo(
+    () => (target === 'GIF' && fileBytes ? inspectGifHeader(fileBytes) : null),
+    [fileBytes, target],
+  );
+  const validation = useMemo(
+    () => (fileBytes ? validateOtaImage(fileBytes, target) : null),
+    [fileBytes, target],
+  );
+  const startTimeoutSec = Math.round(OTA_START_TIMEOUT_MS / 1000);
+  const endTimeoutSec = Math.round(computeOtaEndTimeoutMs(plan?.chunkCount ?? 0) / 1000);
 
   const loadBytes = (name: string, data: Uint8Array) => {
     setFileName(name);
@@ -91,7 +103,12 @@ export function OtaFlasherCard({
   const loadFile = async (file: File) => loadBytes(file.name, new Uint8Array(await file.arrayBuffer()));
 
   const needsRiskAck = targetSpec.risk === 'firmware';
-  const canStart = connected && !flashing && !!fileBytes?.length && (!needsRiskAck || confirmedRisk);
+  const canStart =
+    connected &&
+    !flashing &&
+    !!fileBytes?.length &&
+    !!validation?.ok &&
+    (!needsRiskAck || confirmedRisk);
   const failed = progress?.phase === 'error' || progress?.phase === 'aborted';
   const pct =
     progress && progress.totalBytes > 0
@@ -146,7 +163,7 @@ export function OtaFlasherCard({
         <input
           ref={inputRef}
           type="file"
-          accept=".bin,application/octet-stream"
+          accept={target === 'GIF' ? '.gif,.bin,image/gif,application/octet-stream' : '.bin,application/octet-stream'}
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -173,7 +190,9 @@ export function OtaFlasherCard({
           }}
         >
           <FileUp size={16} strokeWidth={1.6} />
-          <span className="dropzone-title">{fileName ?? 'Drop a .bin file here'}</span>
+          <span className="dropzone-title">
+            {fileName ?? (target === 'GIF' ? 'Drop a 190 × 190 .gif or .bin here' : 'Drop a .bin file here')}
+          </span>
           <span className="dropzone-sub">
             {fileBytes ? `${bytes(fileBytes.length)} bytes · click to replace` : 'or click to choose a file'}
           </span>
@@ -221,13 +240,32 @@ export function OtaFlasherCard({
             <dt>Checksum</dt>
             <dd>{plan?.gifChecksum != null ? hex(plan.gifChecksum, 8) : plan ? 'None' : '--'}</dd>
           </div>
+          {target === 'GIF' && (
+            <div>
+              <dt>GIF header</dt>
+              <dd>
+                {!fileBytes
+                  ? '190 × 190 GIF89a'
+                  : gifInfo
+                    ? `${gifInfo.version} · ${gifInfo.width} × ${gifInfo.height}${gifInfo.matchesChargerCanvas ? '' : ' (expected 190 × 190)'}`
+                    : 'Not a GIF89a file'}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>Start / end timeout</dt>
-            <dd>15 s / 30 s</dd>
+            <dd>{`${startTimeoutSec} s / ${endTimeoutSec} s`}</dd>
           </div>
         </dl>
 
-        {needsRiskAck && (
+        {validation && !validation.ok && (
+          <div className="guard-block" role="alert">
+            <AlertTriangle size={16} strokeWidth={1.6} className="tone-danger" />
+            <span>{validation.error}</span>
+          </div>
+        )}
+
+        {needsRiskAck && (!validation || validation.ok) && (
           <label className="guard-check">
             <input
               type="checkbox"
@@ -236,8 +274,9 @@ export function OtaFlasherCard({
               onChange={(e) => setConfirmedRisk(e.target.checked)}
             />
             <span>
-              Flash {targetSpec.label}. Keep the charger powered and within Bluetooth range until it
-              verifies the image.
+              Experimental firmware target ({targetSpec.label}). Only UI Animation (0x03) is
+              verified on real AOC-C025 hardware. A wrong firmware binary can brick the charger.
+              Keep power and Bluetooth steady until 0x09 verifies.
             </span>
           </label>
         )}

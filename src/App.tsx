@@ -90,10 +90,15 @@ export function App() {
   const [mcuInfo, setMcuInfo] = useState<McuInfo | null>(null);
   const [otherInfo, setOtherInfo] = useState<OtherInfo | null>(null);
   const [telemetry, setTelemetry] = useState<DynamicTelemetry>(() => createEmptyDynamicTelemetry());
+  const telemetryRef = useRef<DynamicTelemetry>(telemetry);
+  telemetryRef.current = telemetry;
   const [history, setHistory] = useState<TelemetrySample[]>([]);
   const [logs, setLogs] = useState<FrameLogEntry[]>([]);
   const [otaProgress, setOtaProgress] = useState<OtaProgress | null>(null);
   const [flashing, setFlashing] = useState(false);
+  const flashingRef = useRef(false);
+  flashingRef.current = flashing;
+  const pollInFlightRef = useRef(false);
 
   const spec = resolveModelSpec(moduleInfo?.model ?? (connMode === 'simulated' ? simModel : 'AOC-C025'));
   const connected = connMode !== 'disconnected';
@@ -139,13 +144,17 @@ export function App() {
 
   const pollOnce = useCallback(async () => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current || pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     try {
-      const next = await client.getDynamicInfo();
+      const next = await client.getDynamicInfo(telemetryRef.current);
+      telemetryRef.current = next;
       setTelemetry(next);
       recordSample(next, moduleInfo?.model);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      pollInFlightRef.current = false;
     }
   }, [moduleInfo?.model, recordSample]);
 
@@ -171,6 +180,7 @@ export function App() {
         if (connectEpochRef.current !== epoch) return;
         setTelemetry((prev) => {
           const decoded = decodeDynamicInfo(payload, prev);
+          telemetryRef.current = decoded;
           recordSample(decoded);
           return decoded;
         });
@@ -192,12 +202,10 @@ export function App() {
         clientRef.current = client;
         setConnMode(mode);
 
-        const [mod, mcu, other, dyn] = await Promise.all([
-          client.getModuleInfo(),
-          client.getMcuInfo(),
-          client.getOtherInfo(),
-          client.getDynamicInfo(),
-        ]);
+        const mod = await client.getModuleInfo();
+        const mcu = await client.getMcuInfo();
+        const other = await client.getOtherInfo();
+        const dyn = await client.getDynamicInfo();
 
         if (connectEpochRef.current !== epoch) {
           await client.disconnect().catch(() => undefined);
@@ -206,6 +214,7 @@ export function App() {
         setModuleInfo(mod);
         setMcuInfo(mcu);
         setOtherInfo(other);
+        telemetryRef.current = dyn;
         setTelemetry(dyn);
 
         const firstSample = extractSample(dyn, mod.model);
@@ -262,11 +271,12 @@ export function App() {
 
   const handleSetChargingMode = async (mode: ChargingModeValue) => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
     setErrorMsg(null);
     try {
       await client.sendControl({ chargingMode: mode });
-      const dyn = await client.getDynamicInfo(telemetry);
+      const dyn = await client.getDynamicInfo(telemetryRef.current);
+      telemetryRef.current = dyn;
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
@@ -276,11 +286,15 @@ export function App() {
 
   const handleKeepScreenOn = async (enabled: boolean) => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
     setErrorMsg(null);
     try {
       await client.sendControl({ keepScreenOn: enabled });
-      setTelemetry((prev) => ({ ...prev, keepScreenOn: enabled }));
+      setTelemetry((prev) => {
+        const next = { ...prev, keepScreenOn: enabled };
+        telemetryRef.current = next;
+        return next;
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
@@ -288,11 +302,12 @@ export function App() {
 
   const handleTogglePort = async (port: PortKey, enabled: boolean) => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
     setErrorMsg(null);
     try {
       await client.sendControl({ portSwitch: { [port]: enabled } });
-      const dyn = await client.getDynamicInfo(telemetry);
+      const dyn = await client.getDynamicInfo(telemetryRef.current);
+      telemetryRef.current = dyn;
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
@@ -302,15 +317,16 @@ export function App() {
 
   const handleSetTargetW = async (port: PortKey, watts: number) => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
     setErrorMsg(null);
     try {
       const patch =
-        telemetry.chargingMode === ChargingMode.CUSTOM
+        telemetryRef.current.chargingMode === ChargingMode.CUSTOM
           ? { portTargetW: { [port]: watts } }
           : { chargingMode: ChargingMode.CUSTOM, portTargetW: { [port]: watts } };
       await client.sendControl(patch);
-      const dyn = await client.getDynamicInfo(telemetry);
+      const dyn = await client.getDynamicInfo(telemetryRef.current);
+      telemetryRef.current = dyn;
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {
@@ -320,7 +336,9 @@ export function App() {
 
   const handleFlashOta = async (rawData: Uint8Array, target: UpgradeTargetId) => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
+    flashingRef.current = true;
+    stopPolling();
     setErrorMsg(null);
     setFlashing(true);
     const controller = new AbortController();
@@ -328,13 +346,14 @@ export function App() {
 
     try {
       await client.flashOta(rawData, target, setOtaProgress, controller.signal);
-      const [mcu, other, dyn] = await Promise.all([
-        client.getMcuInfo(),
-        client.getOtherInfo(),
-        client.getDynamicInfo(),
-      ]);
+      const mod = await client.getModuleInfo();
+      const mcu = await client.getMcuInfo();
+      const other = await client.getOtherInfo();
+      const dyn = await client.getDynamicInfo(telemetryRef.current);
+      setModuleInfo(mod);
       setMcuInfo(mcu);
       setOtherInfo(other);
+      telemetryRef.current = dyn;
       setTelemetry(dyn);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -352,17 +371,19 @@ export function App() {
       }
     } finally {
       otaAbortRef.current = null;
+      flashingRef.current = false;
       setFlashing(false);
     }
   };
 
   const handleFactoryReset = async () => {
     const client = clientRef.current;
-    if (!client) return;
+    if (!client || flashingRef.current) return;
     setErrorMsg(null);
     try {
       await client.factoryReset();
-      const dyn = await client.getDynamicInfo();
+      const dyn = await client.getDynamicInfo(telemetryRef.current);
+      telemetryRef.current = dyn;
       setTelemetry(dyn);
       recordSample(dyn, moduleInfo?.model);
     } catch (err) {

@@ -3,7 +3,10 @@ import {
   BleCommand,
   ChargingMode,
   DynamicTag,
+  OTA_END_TIMEOUT_MS,
+  OTA_GIF_MAX_BYTES,
   UPGRADE_TARGETS,
+  computeOtaEndTimeoutMs,
 } from './constants';
 import {
   FrameStreamAssembler,
@@ -11,19 +14,25 @@ import {
   buildUpgradeDataPayload,
   buildUpgradeStartPayload,
   byteToI8,
+  bytesToHex,
   bytesToU32Be,
   bytesToU32Le,
   computeFrameChecksum,
   computeGifChecksum,
   createEmptyDynamicTelemetry,
   decodeDynamicInfo,
+  decodeMcuInfo,
+  decodeModuleInfo,
+  decodeOtherInfo,
   decodeTlv,
   encodeControlTlvs,
   encodeDynamicInfo,
+  inspectGifHeader,
   parseFrame,
   prepareOtaPayload,
   u32BeToBytes,
   u32LeToBytes,
+  validateOtaImage,
 } from './codec';
 import { AohiClient } from './transport';
 import { SimulatedChargerTransport, createSyntheticTestBin } from './simulator';
@@ -201,8 +210,15 @@ describe('SimulatedChargerTransport + AohiClient end-to-end', () => {
     expect(afterCap.ports.c1.targetW).toBe(65);
     expect(afterCap.ports.c1.powerW).toBeLessThanOrEqual(65);
 
+    const rx08Frames: number[] = [];
+    client.onLog((entry) => {
+      if (entry.direction === 'RX' && entry.cmd === BleCommand.UPGRADE_DATA) {
+        rx08Frames.push(entry.seq);
+      }
+    });
     const phases: string[] = [];
     await client.flashOta(createSyntheticTestBin(517), 'GIF', (p) => phases.push(p.phase));
+    expect(rx08Frames).toHaveLength(0);
     expect(phases).toContain('starting');
     expect(phases).toContain('streaming');
     expect(phases).toContain('verifying');
@@ -214,5 +230,172 @@ describe('SimulatedChargerTransport + AohiClient end-to-end', () => {
     expect(afterReset.ports.c1.targetW).toBe(140);
 
     await client.disconnect();
+  });
+});
+
+describe('Live AOC-C025 captures and GIF89a validation', () => {
+  const fromHex = (hex: string) =>
+    new Uint8Array(
+      hex
+        .trim()
+        .split(/\s+/)
+        .map((b) => Number.parseInt(b, 16)),
+    );
+
+  it('decodes real AOC-C025 0x01/0x02/0x03/0x04 RX frames captured from hardware', () => {
+    const modFrame = parseFrame(
+      fromHex(
+        '55 aa 00 00 01 00 00 31 01 08 49 4e 4a 4f 49 4e 49 43 02 08 41 4f 43 2d 43 30 32 35 03 05 30 2e 31 2e 34 04 0c 43 37 30 39 35 33 39 33 31 38 39 42 05 06 c7 09 53 93 18 9b 89',
+      ),
+    );
+    const mod = decodeModuleInfo(modFrame.payload);
+    expect(mod.manufacturer).toBe('INJOINIC');
+    expect(mod.model).toBe('AOC-C025');
+    expect(mod.version).toBe('0.1.4');
+
+    const mcuFrame = parseFrame(
+      fromHex('55 aa 00 00 02 00 00 14 01 07 4d 49 53 53 49 4f 4e 02 02 30 30 03 05 30 2e 31 2e 31 99'),
+    );
+    const mcu = decodeMcuInfo(mcuFrame.payload);
+    expect(mcu.vendor).toBe('MISSION');
+    expect(mcu.version).toBe('0.1.1');
+
+    const otherFrame = parseFrame(
+      fromHex(
+        '55 aa 00 00 03 00 00 1c 01 05 30 2e 34 2e 32 02 05 30 2e 32 2e 39 03 05 30 2e 31 2e 37 04 05 30 2e 32 2e 35 0c',
+      ),
+    );
+    const other = decodeOtherInfo(otherFrame.payload);
+    expect(other).toEqual({
+      c1PdVersion: '0.4.2',
+      c2PdVersion: '0.2.9',
+      a1PdVersion: '0.1.7',
+      c3PdVersion: '0.2.5',
+    });
+
+    const dynFrame = parseFrame(
+      fromHex(
+        '55 aa 00 00 04 00 00 5a 01 01 02 02 01 1a 03 04 00 00 00 00 04 04 00 00 00 00 05 04 00 00 00 00 07 01 00 08 04 00 00 00 00 09 04 00 00 00 00 0a 04 00 00 00 00 0c 01 00 15 04 00 00 00 00 16 04 00 00 00 00 17 04 00 00 00 00 19 01 00 0d 04 00 00 00 00 0e 04 00 00 00 00 0f 04 00 00 00 00 11 01 00 82',
+      ),
+    );
+    const dyn = decodeDynamicInfo(dynFrame.payload);
+    expect(dyn.deviceMode).toBe(2);
+    expect(dyn.temperatureC).toBe(26);
+    expect(dyn.ports.c1.powerW).toBe(0);
+
+    // Live idle AOC-C025 empty 0x04 reply must preserve existing telemetry when base is passed
+    const emptyDynFrame = parseFrame(fromHex('55 aa 00 00 04 00 00 00 03'));
+    const preserved = decodeDynamicInfo(emptyDynFrame.payload, dyn);
+    expect(preserved.temperatureC).toBe(26);
+    expect(preserved.deviceMode).toBe(2);
+  });
+
+  it('validates 190x190 GIF89a headers for AOC-C025/C024 animation uploads', () => {
+    const valid = fromHex('47 49 46 38 39 61 be 00 be 00 f7 ff 00');
+    const info = inspectGifHeader(valid);
+    expect(info).toEqual({
+      version: 'GIF89a',
+      width: 190,
+      height: 190,
+      hasGlobalColorTable: true,
+      globalColorCount: 256,
+      matchesChargerCanvas: true,
+    });
+
+    const wrongSize = fromHex('47 49 46 38 39 61 f0 00 f0 00 f7 ff 00');
+    expect(inspectGifHeader(wrongSize)?.matchesChargerCanvas).toBe(false);
+    expect(inspectGifHeader(new Uint8Array([0x00, 0x01, 0x02]))).toBeNull();
+  });
+
+  it('matches live captured AOC-C025 0x07 and 0x09 OTA wire frames byte-for-byte', () => {
+    const startFrame = buildFrame(
+      BleCommand.UPGRADE_START,
+      0x06,
+      buildUpgradeStartPayload(0x03, 60370),
+    );
+    expect(bytesToHex(startFrame).toLowerCase()).toBe(
+      '55 aa 00 06 07 00 00 05 03 d2 eb 00 00 d1',
+    );
+
+    const endFrame = buildFrame(BleCommand.UPGRADE_END, 0xdf, new Uint8Array(0));
+    expect(bytesToHex(endFrame).toLowerCase()).toBe('55 aa 00 df 09 00 00 00 e7');
+  });
+});
+
+describe('Anti-brick OTA validation and timeout scaling', () => {
+  it('enforces valid 190x190 GIF89a with 0x3B trailer and size cap for UI Animation target', () => {
+    const valid = createSyntheticTestBin(512);
+    expect(validateOtaImage(valid, 'GIF')).toEqual({ ok: true, error: null });
+
+    expect(validateOtaImage(new Uint8Array(0), 'GIF').ok).toBe(false);
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3b]);
+    expect(validateOtaImage(png, 'GIF').ok).toBe(false);
+
+    const wrongCanvas = createSyntheticTestBin(128);
+    wrongCanvas[6] = 240;
+    wrongCanvas[8] = 240;
+    expect(validateOtaImage(wrongCanvas, 'GIF').ok).toBe(false);
+
+    const truncated = createSyntheticTestBin(128);
+    truncated[truncated.length - 1] = 0x00;
+    expect(validateOtaImage(truncated, 'GIF').ok).toBe(false);
+
+    const oversized = new Uint8Array(OTA_GIF_MAX_BYTES + 1);
+    oversized.set(createSyntheticTestBin(32).subarray(0, 13), 0);
+    oversized[oversized.length - 1] = 0x3b;
+    expect(validateOtaImage(oversized, 'GIF').ok).toBe(false);
+  });
+
+  it('hard-blocks images, archives, documents, markup, and tiny files on firmware targets', () => {
+    const gif = createSyntheticTestBin(1024);
+    expect(validateOtaImage(gif, 'MCU').ok).toBe(false);
+    expect(validateOtaImage(gif, 'MODULE').ok).toBe(false);
+    expect(validateOtaImage(gif, 'PD_C1').ok).toBe(false);
+
+    const png = new Uint8Array(512);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    expect(validateOtaImage(png, 'MCU').ok).toBe(false);
+
+    const zip = new Uint8Array(512);
+    zip.set([0x50, 0x4b, 0x03, 0x04], 0);
+    expect(validateOtaImage(zip, 'MODULE').ok).toBe(false);
+
+    const html = new TextEncoder().encode('<!DOCTYPE html><html>' + 'x'.repeat(300) + '</html>');
+    expect(validateOtaImage(html, 'PD_C1').ok).toBe(false);
+
+    const tooSmall = new Uint8Array(128).fill(0x20);
+    expect(validateOtaImage(tooSmall, 'MCU').ok).toBe(false);
+
+    const rawFw = new Uint8Array(4096);
+    rawFw[0] = 0x00;
+    rawFw[1] = 0x20;
+    rawFw[2] = 0x00;
+    rawFw[3] = 0x20;
+    expect(validateOtaImage(rawFw, 'MCU')).toEqual({ ok: true, error: null });
+  });
+
+  it('refuses to send 0x07 UPGRADE_START when an invalid image is passed to AohiClient.flashOta', async () => {
+    const transport = new SimulatedChargerTransport('AOC-C025', 0);
+    const client = new AohiClient(transport);
+    await client.connect();
+
+    const txFrames: number[] = [];
+    client.onLog((entry) => {
+      if (entry.direction === 'TX') txFrames.push(entry.cmd);
+    });
+
+    await expect(
+      client.flashOta(createSyntheticTestBin(512), 'MCU', () => undefined),
+    ).rejects.toThrow(/Blocked to prevent bricking/);
+    expect(txFrames).toHaveLength(0);
+
+    await client.disconnect();
+  });
+
+  it('scales 0x09 UPGRADE_END timeout for large BLE payloads while keeping base floor', () => {
+    expect(computeOtaEndTimeoutMs(0)).toBe(OTA_END_TIMEOUT_MS);
+    expect(computeOtaEndTimeoutMs(472)).toBeGreaterThanOrEqual(80_000);
+    expect(computeOtaEndTimeoutMs(1838)).toBeGreaterThanOrEqual(190_000);
   });
 });

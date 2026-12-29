@@ -67,9 +67,14 @@ const capAfter = await slider.inputValue();
 const custom = await page.getByRole('radio', { name: 'Custom' }).getAttribute('aria-checked');
 check('cap slider', +capAfter === +capBefore - 10 && custom === 'true', `USB-C2 cap ${capBefore} W -> ${capAfter} W, profile Custom=${custom}`);
 
-// Simulated OTA flash
+// Anti-brick guard + Simulated OTA flash
 await nav('OTA Flash');
 await page.getByRole('button', { name: 'Load test .bin' }).click();
+await page.getByRole('radio', { name: /MCU Firmware/ }).click();
+const blockText = (await page.locator('.guard-block').textContent()).trim();
+const startDisabled = await page.getByRole('button', { name: 'Start flash' }).isDisabled();
+check('OTA anti-brick guard', blockText.includes('Blocked to prevent bricking') && startDisabled, `${blockText}, Start disabled=${startDisabled}`);
+await page.getByRole('radio', { name: /UI Animation/ }).click();
 await page.getByRole('button', { name: 'Start flash' }).click();
 await page.waitForSelector('.ota-progress');
 await page.waitForTimeout(400);

@@ -229,11 +229,11 @@ export interface UpgradeTargetSpec {
 export const UPGRADE_TARGETS: Record<UpgradeTargetId, UpgradeTargetSpec> = {
   GIF: {
     id: 'GIF',
-    label: 'UI Animation (.bin)',
+    label: 'UI Animation (.gif / .bin)',
     upgradeType: 0x03,
     appendsGifChecksum: true,
     risk: 'safe',
-    note: 'Auto-appends 4-byte LE additive checksum trailer',
+    note: '190 × 190 GIF89a, auto-appends 4-byte LE additive checksum',
   },
   MCU: {
     id: 'MCU',
@@ -311,11 +311,31 @@ export const UPGRADE_TARGETS: Record<UpgradeTargetId, UpgradeTargetSpec> = {
 
 export const OTA_CHUNK_SIZE = 128;
 export const OTA_ALIGN_BYTES = 16;
+export const OTA_CHUNK_PACE_MS = 18;
+export const OTA_CHUNK_PACE_LINUX_MS = 55;
+export const OTA_END_SETTLE_MS = 500;
 export const OTA_MAX_RETRIES = 3;
 export const OTA_RETRY_DELAY_MS = 500;
-export const OTA_START_TIMEOUT_MS = 15_000;
-export const OTA_END_TIMEOUT_MS = 30_000;
+export const OTA_START_TIMEOUT_MS = 45_000;
+export const OTA_END_TIMEOUT_MS = 45_000;
+export const OTA_END_PER_CHUNK_MS = 80;
+export const OTA_GIF_MAX_BYTES = 1_572_864; // 1.5 MiB ceiling (largest official GIF is ~1.12 MiB)
+export const OTA_FIRMWARE_MIN_BYTES = 256;
+export const OTA_FIRMWARE_MAX_BYTES = 2_097_152; // 2 MiB ceiling
 export const COMMAND_DEFAULT_TIMEOUT_MS = 5_000;
+
+export function computeOtaEndTimeoutMs(chunkCount: number): number {
+  const safeChunks = Math.max(0, Math.floor(chunkCount));
+  return Math.max(OTA_END_TIMEOUT_MS, safeChunks * OTA_END_PER_CHUNK_MS + OTA_END_TIMEOUT_MS);
+}
+
+export function resolveBleChunkPaceMs(): number {
+  if (typeof navigator === 'undefined') return OTA_CHUNK_PACE_MS;
+  const ua = navigator.userAgent ?? '';
+  const platform = navigator.platform ?? '';
+  const isLinuxDesktop = /Linux/i.test(`${ua} ${platform}`) && !/Android/i.test(ua);
+  return isLinuxDesktop ? OTA_CHUNK_PACE_LINUX_MS : OTA_CHUNK_PACE_MS;
+}
 
 export function formatErrorStatus(status: number): string {
   if (status === 0x00) return 'OK';
