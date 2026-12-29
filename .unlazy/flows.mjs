@@ -91,6 +91,14 @@ const lit = await page.locator('.chunk-map .dot-sent').count();
 await page.screenshot({ path: `${out}/flow-ota-done.png` });
 check('OTA simulated flash', pct === '100%' && lit === 96, `${pct}, ${lit}/96 chunk dots lit, "${(await page.locator('.ota-message').textContent()).trim()}"`);
 
+// Animation preview renders the real 190 x 190 GIF
+await page.locator('input[type="file"]').setInputFiles('assets/animations/phoenix-charging-190x190.gif');
+await page.waitForFunction(() => document.querySelector('.ota-preview img')?.complete);
+const previewW = await page.locator('.ota-preview img').evaluate((img) => img.naturalWidth);
+const previewTitle = (await page.locator('.dropzone-title').textContent()).trim();
+await page.screenshot({ path: `${out}/flow-ota-preview.png` });
+check('OTA animation preview', previewW === 190 && previewTitle.includes('phoenix'), `naturalWidth ${previewW}, title "${previewTitle}"`);
+
 // Inspector tabs
 await nav('Inspector');
 await page.getByRole('button', { name: 'Pause' }).click();

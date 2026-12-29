@@ -1209,6 +1209,31 @@ button.control:disabled {
   color: var(--ink-muted);
 }
 
+/* The charger screen at 1.2x of its 190 x 190 canvas */
+.ota-preview {
+  width: 228px;
+  height: 228px;
+  margin-bottom: 12px;
+  padding: 0;
+  border-radius: 12px;
+  background: var(--oled);
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ota-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ota-preview-note {
+  font-size: 12px;
+  color: var(--oled-muted);
+}
+
 .chunk-map {
   display: grid;
   grid-template-columns: repeat(24, minmax(0, 1fr));

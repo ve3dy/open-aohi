@@ -60,7 +60,7 @@ The repository includes a ready-to-flash `190 x 190` Phoenix charging animation 
 
 - **Power monitor:** Live total wattage arc, chassis temperature, active port count, per-port voltage/current/wattage bars, and a rolling load spectrum.
 - **Port control:** Switch between `Smart`, `Turbo`, and `Custom` charging profiles, toggle individual USB-C and USB-A outputs, adjust per-port wattage caps, and toggle screen always-on.
-- **OTA Flash:** Stream `190 x 190` `GIF89a` animations (`0x03`) or experimental firmware binaries (`0x01`, `0x02`, `0x6F`..`0x7C`) in 128-byte chunks with 16-byte zero padding, adaptive BLE pacing (`55 ms/chunk` on Linux BlueZ, `18 ms/chunk` on faster stacks), dynamic `0x09` timeouts, and automatic polling pause during transfers.
+- **OTA Flash:** Stream `190 x 190` `GIF89a` animations (`0x03`) or experimental firmware binaries (`0x01`, `0x02`, `0x6F`..`0x7C`) in 128-byte chunks with 16-byte zero padding, adaptive BLE pacing (`55 ms/chunk` on Linux BlueZ, `18 ms/chunk` on faster stacks), dynamic `0x09` timeouts, and automatic polling pause during transfers. The selected GIF plays in a charger-screen preview before you flash, and the last animation the charger verified stays on show for that model in this browser (the charger has no command to read its animation back).
 - **Protocol inspector:** Inspect every `TX` and `RX` `55 AA` frame in real time with decoded TLV summaries, direction filters, pause/resume, and clipboard export.
 - **Built-in simulator:** Start it from the connect page to explore every view, test controls, and run dry-run OTA transfers with sample `AOC-C025`, `AOC-C024`, or `AOC-P017` data, no hardware needed.
 

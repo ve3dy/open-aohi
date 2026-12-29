@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bluetooth,
@@ -48,6 +48,37 @@ const TARGET_ICONS: Record<UpgradeTargetId, LucideIcon> = {
 };
 
 const CHUNK_DOTS = 96;
+const LAST_GIF_KEY = 'open-aohi:last-gif:';
+
+interface FlashedGif {
+  name: string;
+  at: number;
+  bytes: Uint8Array;
+}
+
+function loadFlashedGif(modelId: string): FlashedGif | null {
+  const raw = localStorage.getItem(LAST_GIF_KEY + modelId);
+  if (!raw) return null;
+  const { name, at, b64 } = JSON.parse(raw) as { name: string; at: number; b64: string };
+  return { name, at, bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) };
+}
+
+function saveFlashedGif(modelId: string, gif: FlashedGif): void {
+  let bin = '';
+  for (let i = 0; i < gif.bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...gif.bytes.subarray(i, i + 0x8000));
+  }
+  try {
+    localStorage.setItem(
+      LAST_GIF_KEY + modelId,
+      JSON.stringify({ name: gif.name, at: gif.at, b64: btoa(bin) }),
+    );
+  } catch {
+    // Storage quota full: the preview just won't survive a reload
+  }
+}
+
+const flashedAt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 const hex = (n: number, width = 2) => `0x${n.toString(16).padStart(width, '0').toUpperCase()}`;
 const bytes = (n: number) => n.toLocaleString('en-US');
@@ -67,6 +98,23 @@ export function OtaFlasherCard({
   const [dragging, setDragging] = useState(false);
   const [confirmedRisk, setConfirmedRisk] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [flashedGif, setFlashedGif] = useState<FlashedGif | null>(() =>
+    isSimulated ? null : loadFlashedGif(spec.id),
+  );
+  const [previewFailed, setPreviewFailed] = useState(false);
+
+  useEffect(() => {
+    setFlashedGif(isSimulated ? null : loadFlashedGif(spec.id));
+  }, [spec.id, isSimulated]);
+
+  // Remember the last GIF the charger verified (0x09 = 0x01) so this page can show what it is playing
+  useEffect(() => {
+    if (progress?.phase !== 'done' || target !== 'GIF' || !fileBytes || !fileName) return;
+    const gif = { name: fileName, at: Date.now(), bytes: fileBytes };
+    setFlashedGif(gif);
+    if (!isSimulated) saveFlashedGif(spec.id, gif);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress?.phase]);
 
   const targets: UpgradeTargetId[] = [
     'GIF',
@@ -93,6 +141,20 @@ export function OtaFlasherCard({
   );
   const startTimeoutSec = Math.round(OTA_START_TIMEOUT_MS / 1000);
   const endTimeoutSec = Math.round(computeOtaEndTimeoutMs(plan?.chunkCount ?? 0) / 1000);
+
+  const shownFlashed = !fileBytes && target === 'GIF' ? flashedGif : null;
+  const previewBytes =
+    target !== 'GIF' ? null : fileBytes ? (gifInfo ? fileBytes : null) : (flashedGif?.bytes ?? null);
+  const previewUrl = useMemo(
+    () => (previewBytes ? URL.createObjectURL(new Blob([previewBytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' })) : null),
+    [previewBytes],
+  );
+  useEffect(() => {
+    setPreviewFailed(false);
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   const loadBytes = (name: string, data: Uint8Array) => {
     setFileName(name);
@@ -189,12 +251,37 @@ export function OtaFlasherCard({
             if (f && !flashing) void loadFile(f);
           }}
         >
-          <FileUp size={16} strokeWidth={1.6} />
+          {previewUrl ? (
+            <span className="ota-preview">
+              {previewFailed ? (
+                <span className="ota-preview-note">No preview</span>
+              ) : (
+                <img
+                  src={previewUrl}
+                  alt={shownFlashed ? 'Animation on the charger' : 'Selected animation preview'}
+                  width={190}
+                  height={190}
+                  onError={() => setPreviewFailed(true)}
+                />
+              )}
+            </span>
+          ) : (
+            <FileUp size={16} strokeWidth={1.6} />
+          )}
           <span className="dropzone-title">
-            {fileName ?? (target === 'GIF' ? 'Drop a 190 × 190 .gif or .bin here' : 'Drop a .bin file here')}
+            {fileName ??
+              (shownFlashed
+                ? shownFlashed.name
+                : target === 'GIF'
+                  ? 'Drop a 190 × 190 .gif or .bin here'
+                  : 'Drop a .bin file here')}
           </span>
           <span className="dropzone-sub">
-            {fileBytes ? `${bytes(fileBytes.length)} bytes · click to replace` : 'or click to choose a file'}
+            {fileBytes
+              ? `${bytes(fileBytes.length)} bytes · click to replace`
+              : shownFlashed
+                ? `On the charger since ${flashedAt.format(shownFlashed.at)} · drop a file to replace`
+                : 'or click to choose a file'}
           </span>
         </button>
 
