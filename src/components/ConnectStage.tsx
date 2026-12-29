@@ -37,8 +37,8 @@ export function ConnectStage({
             <li>Plug in the charger and wake its screen.</li>
             <li>Disconnect it from the AOHi app on your phone.</li>
             <li>
-              Select Connect charger, then pick your charger (for example, AOC-C025) from the
-              browser list.
+              Select Connect charger, then pick your charger from the browser list (for example,
+              AOHi 170W Smart Charger appears as AOC-C024).
             </li>
           </ol>
 
@@ -83,7 +83,7 @@ export function ConnectStage({
             >
               {MODEL_IDS.map((id) => (
                 <option key={id} value={id}>
-                  {id} · {MODEL_SPECS[id].maxTotalW} W
+                  AOHi {MODEL_SPECS[id].name} ({id})
                 </option>
               ))}
             </select>

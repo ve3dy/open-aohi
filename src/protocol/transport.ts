@@ -91,7 +91,7 @@ export function formatBluetoothError(err: unknown): string | null {
       raw,
     )
   ) {
-    return 'That device is not a supported AOHi charger. Pick a device starting with AOC- (for example, AOC-C025) and try again.';
+    return 'That device is not a supported AOHi charger. Pick your AOHi charger (for example, AOHi 170W Smart Charger appears as AOC-C024) and try again.';
   }
 
   if (

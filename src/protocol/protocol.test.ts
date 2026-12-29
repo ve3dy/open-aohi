@@ -432,10 +432,10 @@ describe('Web Bluetooth device filters and user-facing errors', () => {
     expect(formatBluetoothError(denied)).toContain('Allow Bluetooth');
 
     const wrongDevice = new Error('AOHi GATT characteristics not found (need 07af and 1234).');
-    expect(formatBluetoothError(wrongDevice)).toContain('starting with AOC-');
+    expect(formatBluetoothError(wrongDevice)).toContain('AOHi 170W Smart Charger');
 
     const noServices = new DOMException('No Services found in device.', 'NotFoundError');
-    expect(formatBluetoothError(noServices)).toContain('starting with AOC-');
+    expect(formatBluetoothError(noServices)).toContain('AOHi 170W Smart Charger');
 
     const disconnected = new DOMException('GATT Server is disconnected.', 'NetworkError');
     expect(formatBluetoothError(disconnected)).toContain('Close the AOHi app on your phone');

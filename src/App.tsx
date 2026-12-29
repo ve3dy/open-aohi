@@ -695,7 +695,7 @@ export function App() {
                 >
                   {(Object.keys(MODEL_SPECS) as SupportedModelId[]).map((id) => (
                     <option key={id} value={id}>
-                      {id} · {MODEL_SPECS[id].maxTotalW} W
+                      AOHi {MODEL_SPECS[id].name} ({id})
                     </option>
                   ))}
                 </select>
