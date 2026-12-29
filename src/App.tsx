@@ -129,12 +129,25 @@ export function App() {
     if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
     let active = true;
     let reloading = false;
+    let userRequestedReload = false;
     let lastCheckedAt = Date.now();
     let registration: ServiceWorkerRegistration | null = null;
+
+    const reloadOnce = () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
 
     const markReady = (worker: ServiceWorker) => {
       if (!active) return;
       applyAppUpdateRef.current = () => {
+        if (flashingRef.current) return;
+        userRequestedReload = true;
+        if (worker.state === 'activated' || worker.state === 'redundant') {
+          reloadOnce();
+          return;
+        }
         worker.postMessage({ type: 'SKIP_WAITING' });
       };
       setAppUpdateDismissed(false);
@@ -151,9 +164,8 @@ export function App() {
     };
 
     const onControllerChange = () => {
-      if (reloading) return;
-      reloading = true;
-      window.location.reload();
+      if (!userRequestedReload) return;
+      reloadOnce();
     };
 
     const onVisibilityChange = () => {
@@ -611,6 +623,7 @@ export function App() {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                disabled={flashing}
                 onClick={() => applyAppUpdateRef.current?.()}
               >
                 Reload to update
