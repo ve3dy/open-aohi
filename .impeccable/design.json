@@ -1,0 +1,398 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T15:35:00Z",
+  "title": "Design System: Open AOHI",
+  "extensions": {
+    "colorMeta": {
+      "safety-yellow": {
+        "role": "primary",
+        "displayName": "Safety Yellow",
+        "canonical": "#f8c537",
+        "tonalRamp": [
+          "#2d2204",
+          "#544009",
+          "#7d600f",
+          "#a88217",
+          "#d4a524",
+          "#f8c537",
+          "#fbe08b",
+          "#fef5d6"
+        ]
+      },
+      "danger-red": {
+        "role": "primary",
+        "displayName": "Danger Red",
+        "canonical": "#f05252",
+        "tonalRamp": [
+          "#350d0d",
+          "#621717",
+          "#912323",
+          "#c81e1e",
+          "#e03a3a",
+          "#f05252",
+          "#f79595",
+          "#fde4e4"
+        ]
+      },
+      "canvas-obsidian": {
+        "role": "neutral",
+        "displayName": "Canvas Obsidian",
+        "canonical": "#060606",
+        "tonalRamp": [
+          "#060606",
+          "#161618",
+          "#27272b",
+          "#4a4a55",
+          "#63636f",
+          "#a4a4ae",
+          "#dedee3",
+          "#ececef"
+        ]
+      },
+      "charcoal-panel": {
+        "role": "neutral",
+        "displayName": "Charcoal Panel",
+        "canonical": "#161618",
+        "tonalRamp": [
+          "#0a0a0b",
+          "#161618",
+          "#1f1f22",
+          "#303035",
+          "#55555f",
+          "#8a8a94",
+          "#dedee3",
+          "#ffffff"
+        ]
+      },
+      "charcoal-raised": {
+        "role": "neutral",
+        "displayName": "Charcoal Raised",
+        "canonical": "#1f1f22",
+        "tonalRamp": [
+          "#0e0e10",
+          "#1f1f22",
+          "#27272b",
+          "#3a3a40",
+          "#5a5a64",
+          "#8a8a94",
+          "#c8c8d0",
+          "#f4f4f6"
+        ]
+      },
+      "charcoal-hover": {
+        "role": "neutral",
+        "displayName": "Charcoal Hover",
+        "canonical": "#27272b",
+        "tonalRamp": [
+          "#111113",
+          "#27272b",
+          "#303035",
+          "#46464e",
+          "#676773",
+          "#9696a0",
+          "#ceced6",
+          "#e9e9ed"
+        ]
+      },
+      "charcoal-active": {
+        "role": "neutral",
+        "displayName": "Charcoal Active",
+        "canonical": "#303035",
+        "tonalRamp": [
+          "#141416",
+          "#303035",
+          "#3f3f46",
+          "#55555f",
+          "#767682",
+          "#a4a4ae",
+          "#d4d4dc",
+          "#dedee3"
+        ]
+      },
+      "oled-black": {
+        "role": "neutral",
+        "displayName": "OLED Black",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#000000",
+          "#0c0c0e",
+          "#1c1c1f",
+          "#34343a",
+          "#585862",
+          "#8a8a94",
+          "#c4c4cc",
+          "#f4f4f5"
+        ]
+      },
+      "oled-track": {
+        "role": "neutral",
+        "displayName": "OLED Track",
+        "canonical": "#1c1c1f",
+        "tonalRamp": [
+          "#09090a",
+          "#1c1c1f",
+          "#2b2b30",
+          "#44444c",
+          "#666672",
+          "#9494a0",
+          "#cacad2",
+          "#eeeef2"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#f4f4f5",
+        "tonalRamp": [
+          "#0b0b0d",
+          "#242428",
+          "#4a4a55",
+          "#6e6e7a",
+          "#9c9ca6",
+          "#c9c9d0",
+          "#e6e6ea",
+          "#f4f4f5"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#a4a4ae",
+        "tonalRamp": [
+          "#17171a",
+          "#303036",
+          "#4a4a55",
+          "#6d6d79",
+          "#8c8c98",
+          "#a4a4ae",
+          "#cfd0d6",
+          "#ededf0"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ink Muted",
+        "canonical": "#8a8a94",
+        "tonalRamp": [
+          "#151518",
+          "#2d2d33",
+          "#494952",
+          "#63636f",
+          "#7a7a85",
+          "#8a8a94",
+          "#c0c0c8",
+          "#e8e8ec"
+        ]
+      },
+      "ink-inverse": {
+        "role": "neutral",
+        "displayName": "Ink Inverse",
+        "canonical": "#0a0a0b",
+        "tonalRamp": [
+          "#0a0a0b",
+          "#1e1e21",
+          "#3a3a40",
+          "#5d5d66",
+          "#878791",
+          "#b4b4bd",
+          "#dfdfE5",
+          "#ffffff"
+        ]
+      },
+      "chart-mid": {
+        "role": "neutral",
+        "displayName": "Chart Mid",
+        "canonical": "#b9b9c1",
+        "tonalRamp": [
+          "#1a1a1d",
+          "#36363c",
+          "#55555f",
+          "#767682",
+          "#9797a2",
+          "#b9b9c1",
+          "#dadae0",
+          "#f1f1f4"
+        ]
+      },
+      "chart-low": {
+        "role": "neutral",
+        "displayName": "Chart Low",
+        "canonical": "#2c2c31",
+        "tonalRamp": [
+          "#101012",
+          "#2c2c31",
+          "#424249",
+          "#60606b",
+          "#868692",
+          "#b0b0ba",
+          "#d6d6de",
+          "#e2e2e7"
+        ]
+      },
+      "track-muted": {
+        "role": "neutral",
+        "displayName": "Track Muted",
+        "canonical": "#242428",
+        "tonalRamp": [
+          "#0e0e10",
+          "#242428",
+          "#3a3a41",
+          "#595963",
+          "#7f7f8b",
+          "#a9a9b3",
+          "#d1d1d9",
+          "#e6e6ea"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page-level stage titles (.stage-title)."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel headers (.panel-title) and dropzone headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default interface text and helper notes."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Navigation items, buttons, and segmented controls."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Raw 55 AA hex frames, opcodes, model identifiers, and byte counts."
+      }
+    },
+    "shadows": [
+      {
+        "name": "nav-active-edge",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.06)",
+        "purpose": "Subtle top highlight on the selected navigation pill."
+      },
+      {
+        "name": "danger-stroke",
+        "value": "inset 0 0 0 1px #f05252",
+        "purpose": "Outline for destructive actions such as factory reset."
+      },
+      {
+        "name": "oled-mode-active",
+        "value": "inset 0 0 0 1px #f8c537",
+        "purpose": "Selected charging mode chip inside the black OLED inset."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-instrument",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Single easing curve for 160ms control states and 480ms OLED gauge arc updates."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1180px"
+      },
+      {
+        "name": "md",
+        "value": "820px"
+      },
+      {
+        "name": "sm",
+        "value": "480px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast primary action such as Connect charger or Start flash.",
+      "html": "<button class=\"ds-btn ds-btn-primary\" type=\"button\">Connect charger</button>",
+      "css": ".ds-btn { height: 36px; padding: 0 16px; border: none; border-radius: 10px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary { background: #f4f4f5; color: #0a0a0b; } .ds-btn-primary:hover { background: #a4a4ae; } .ds-btn-primary:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral charcoal action button for secondary controls.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\" type=\"button\">Start simulator</button>",
+      "css": ".ds-btn { height: 36px; padding: 0 16px; border: none; border-radius: 10px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-secondary { background: #1f1f22; color: #f4f4f5; } .ds-btn-secondary:hover { background: #27272b; } .ds-btn-secondary:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Outlined destructive action for factory reset or flash abort.",
+      "html": "<button class=\"ds-btn ds-btn-danger\" type=\"button\">Factory reset</button>",
+      "css": ".ds-btn { height: 36px; padding: 0 16px; border: none; border-radius: 10px; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-danger { background: transparent; color: #f05252; box-shadow: inset 0 0 0 1px #f05252; } .ds-btn-danger:hover { background: #27272b; } .ds-btn-danger:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+    },
+    {
+      "name": "Top Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Neutral charcoal segmented pill tray switching between Overview, Ports, OTA Flash, and Inspector.",
+      "html": "<nav class=\"ds-top-nav\"><button class=\"ds-nav-item ds-nav-active\" type=\"button\">Overview</button><button class=\"ds-nav-item\" type=\"button\">Ports</button><button class=\"ds-nav-item\" type=\"button\">OTA Flash</button><button class=\"ds-nav-item\" type=\"button\">Inspector</button></nav>",
+      "css": ".ds-top-nav { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: #161618; } .ds-nav-item { height: 36px; padding: 0 16px; border: none; border-radius: 10px; background: transparent; color: #a4a4ae; font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-nav-item:hover { color: #f4f4f5; } .ds-nav-active { background: #303035; color: #f4f4f5; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); } .ds-nav-item:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+    },
+    {
+      "name": "Port Toggle Switch",
+      "kind": "input",
+      "refersTo": "switch",
+      "description": "Hardware port power toggle in neutral track and inverse thumb tones.",
+      "html": "<button class=\"ds-switch ds-switch-on\" role=\"switch\" aria-checked=\"true\" aria-label=\"USB-C1 output\" type=\"button\"></button>",
+      "css": ".ds-switch { position: relative; width: 40px; height: 24px; border: none; border-radius: 12px; background: #242428; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-switch::after { content: ''; position: absolute; top: 4px; left: 4px; width: 16px; height: 16px; border-radius: 50%; background: #8a8a94; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-switch-on { background: #f4f4f5; } .ds-switch-on::after { transform: translateX(16px); background: #0a0a0b; } .ds-switch:focus-visible { outline: 2px solid #f4f4f5; outline-offset: 2px; }"
+    },
+    {
+      "name": "OLED Power Dial",
+      "kind": "custom",
+      "refersTo": "oled-inset",
+      "description": "True black charger display inset carrying the safety-yellow load arc and charging mode chips.",
+      "html": "<div class=\"ds-oled\"><div class=\"ds-gauge\"><svg viewBox=\"0 0 220 116\" width=\"220\" height=\"116\" fill=\"none\"><path d=\"M 14 108 A 96 96 0 0 1 206 108\" stroke=\"#1c1c1f\" stroke-width=\"10\" stroke-linecap=\"round\" pathLength=\"100\"/><path d=\"M 14 108 A 96 96 0 0 1 206 108\" stroke=\"#f8c537\" stroke-width=\"10\" stroke-linecap=\"round\" pathLength=\"100\" stroke-dasharray=\"68 100\"/></svg><div class=\"ds-gauge-readout\">163.2<span>W</span></div></div><div class=\"ds-oled-modes\"><button class=\"ds-oled-mode ds-oled-mode-active\" type=\"button\">Standard</button><button class=\"ds-oled-mode\" type=\"button\">Turbo</button><button class=\"ds-oled-mode\" type=\"button\">Custom</button></div></div>",
+      "css": ".ds-oled { padding: 16px; border-radius: 12px; background: #000000; color: #f4f4f5; font-family: 'DM Sans', system-ui, sans-serif; display: inline-flex; flex-direction: column; align-items: center; gap: 12px; } .ds-gauge { position: relative; width: 220px; } .ds-gauge-readout { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 36px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; } .ds-gauge-readout span { color: #8a8a94; font-size: 16px; margin-left: 2px; } .ds-oled-modes { display: flex; gap: 8px; } .ds-oled-mode { height: 28px; padding: 0 12px; border: none; border-radius: 4px; background: #1c1c1f; color: #8a8a94; font-size: 12px; font-weight: 500; cursor: pointer; } .ds-oled-mode:hover { color: #f4f4f5; } .ds-oled-mode-active { color: #f8c537; box-shadow: inset 0 0 0 1px #f8c537; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Matte Charcoal Instrument Panel",
+    "overview": "Open AOHI models its interface on the AOHi Future AI charger sitting on the user's desk: a matte charcoal housing, a true black OLED inset, and a single safety-yellow accent drawn from the charger's port frame. Every screen behaves like a quiet bench instrument rather than a marketing dashboard, keeping telemetry scannable while hardware controls stay calm and neutral.\n\nVisual references include the Nixtio \"Dashboard UI\" direction (rounded charcoal panels, capsule meters, dot matrices), 21ar/open-ui, and evilcharts. The system rejects multi-color decorative status badges, gradients, glowing blurs, bordered cards inside cards, and synthetic dashboard clutter.",
+    "keyCharacteristics": [
+      "Matte charcoal surfaces separated by tonal steps instead of panel borders",
+      "A single safety-yellow focal element per view, never used on chrome or navigation",
+      "True black OLED inset that stays black in both dark and light themes",
+      "Tabular numeric readouts paired with condensed display titles and monospaced protocol bytes"
+    ],
+    "rules": [
+      {
+        "name": "The One Bright Element Rule",
+        "body": "Each view carries at most one bright focal element while navigation, headers, and controls stay neutral grey. Connect uses the white Connect charger button with no yellow accent. Overview uses the yellow power arc on the black OLED inset. Ports uses the yellow capsule meter on the lead port only. OTA uses the 96-dot chunk map filling yellow during a flash. Inspector uses the mono frame table with no accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Concentric Radii Rule",
+        "body": "Corner radii nest strictly so outer radius equals inner radius plus padding gap.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep navigation, headers, and standard controls neutral grey so only one bright element anchors each view.",
+      "Do keep font weights between 400 and 600 and preserve global tabular-nums on all numeric telemetry.",
+      "Do match nested corner radii mathematically (outer = inner + gap) and separate panels with tonal fill alone.",
+      "Do keep the charger OLED inset pure #000000 in both dark and light themes."
+    ],
+    "donts": [
+      "Don't add gradients, glows, colored shadows, or second decorative accent hues.",
+      "Don't nest bordered cards inside panels or add borders around .panel containers.",
+      "Don't use uppercase tracked labels, italics, emoji, exclamation marks, or em dashes in UI copy.",
+      "Don't add looping CSS animations or bypass prefers-reduced-motion."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "78767d98f13019b69f88198eeed8a0605b31f8247affa7b980bf36f380efd55e"
+  }
+}
