@@ -485,6 +485,17 @@ describe('Web Bluetooth device filters and user-facing errors', () => {
     const cancel = new DOMException('User cancelled the requestDevice() chooser.', 'NotFoundError');
     expect(formatBluetoothError(cancel)).toBeNull();
 
+    const globallyDisabled = new DOMException('Web Bluetooth API globally disabled.', 'NotFoundError');
+    const disabledMsg = formatBluetoothError(globallyDisabled);
+    expect(disabledMsg).toContain('brave://flags/#brave-web-bluetooth-api');
+    expect(disabledMsg).toContain('enable-experimental-web-platform-features');
+
+    const unsupported = new DOMException('Web Bluetooth is not supported', 'NotSupportedError');
+    expect(formatBluetoothError(unsupported)).toContain('does not support Web Bluetooth');
+
+    const gattNotSupported = new DOMException('GATT Error: Not supported.', 'NotSupportedError');
+    expect(formatBluetoothError(gattNotSupported)).toContain('Close the AOHi app on your phone');
+
     const adapterOff = new DOMException('Bluetooth adapter not available.', 'NotFoundError');
     expect(formatBluetoothError(adapterOff)).toContain('Turn on Bluetooth');
 

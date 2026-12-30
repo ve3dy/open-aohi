@@ -43,8 +43,8 @@ export function ConnectStage({
           {!bleAvailable && (
             <p className="connect-warning">
               <AlertTriangle size={16} strokeWidth={1.6} aria-hidden="true" />
-              This browser does not support Web Bluetooth. Open this page in Chrome or Edge on
-              desktop or Android, or in Bluefy on iOS.
+              Web Bluetooth is unavailable here. Use Chrome, Edge, Samsung Internet, or Bluefy on
+              iOS, or enable the browser flag below.
             </p>
           )}
 
@@ -67,6 +67,13 @@ export function ConnectStage({
               Show all Bluetooth devices
             </button>
           </div>
+
+          <p className="connect-note">
+            Some browsers keep Web Bluetooth off by default. In Brave, enable{' '}
+            <code>brave://flags/#brave-web-bluetooth-api</code> and relaunch. On Linux, enable{' '}
+            <code>chrome://flags/#enable-experimental-web-platform-features</code>. Opera and
+            Vivaldi desktop do not support pairing.
+          </p>
         </div>
 
         <div className="connect-sim">

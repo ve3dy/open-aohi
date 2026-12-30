@@ -105,8 +105,19 @@ export function formatBluetoothError(err: unknown): string | null {
   const name = err instanceof Error ? err.name : '';
   const raw = (err instanceof Error ? err.message : String(err ?? '')).trim();
 
-  if (/adapter not available|globally disabled|powered off|bluetooth.*unavailable/i.test(raw)) {
-    return 'Bluetooth is turned off or unavailable. Turn on Bluetooth on this device and try again.';
+  if (/globally disabled|web bluetooth.*disabled/i.test(raw)) {
+    return 'Web Bluetooth is disabled in this browser. Enable Web Bluetooth in browser flags (Brave: brave://flags/#brave-web-bluetooth-api, Linux Chromium: chrome://flags/#enable-experimental-web-platform-features) and relaunch, or open this page in Chrome, Edge, or Samsung Internet.';
+  }
+
+  if (
+    /web bluetooth.*not supported/i.test(raw) ||
+    (name === 'NotSupportedError' && !/GATT|characteristic|descriptor|service/i.test(raw))
+  ) {
+    return 'This browser does not support Web Bluetooth pairing. Open this page in Chrome, Edge, or Samsung Internet, or in Bluefy on iOS.';
+  }
+
+  if (/adapter not available|powered off|bluetooth.*unavailable/i.test(raw)) {
+    return 'Bluetooth is turned off or unavailable. Turn on Bluetooth on this device (and allow Nearby devices if prompted) and try again.';
   }
 
   if (

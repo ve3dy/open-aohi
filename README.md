@@ -74,12 +74,12 @@ The repository includes a ready-to-flash `190 x 190` Phoenix charging animation 
 
 | Platform | Supported browsers |
 | --- | --- |
-| **macOS, Windows, ChromeOS** | Chrome, Chromium, Brave, Edge |
-| **Linux** | Chrome, Chromium, Brave, Edge (enable `chrome://flags/#enable-experimental-web-platform-features` if Web Bluetooth is hidden) |
-| **Android** | Chrome |
+| **macOS, Windows, ChromeOS** | Chrome, Edge (out of the box), Brave (enable `brave://flags/#brave-web-bluetooth-api`) |
+| **Linux** | Chrome, Chromium, Edge (enable `chrome://flags/#enable-experimental-web-platform-features`), Brave (enable both `brave://flags/#brave-web-bluetooth-api` and `brave://flags/#enable-experimental-web-platform-features`) |
+| **Android** | Chrome, Samsung Internet, Opera (out of the box), Brave (enable `brave://flags/#brave-web-bluetooth-api`) |
 | **iOS** | Bluefy |
 
-Safari and Firefox do not implement Web Bluetooth. Simulator mode still works in all browsers.
+Some browsers disable Web Bluetooth by default or do not wire up desktop pairing. Safari, Firefox, Vivaldi desktop, and Opera desktop cannot pair directly, though simulator mode still works in all browsers.
 
 ### 2. Run locally
 
